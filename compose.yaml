@@ -1,0 +1,55 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: archforge
+      POSTGRES_USER: archforge
+      POSTGRES_PASSWORD: ${ARCHFORGE_POSTGRES_PASSWORD:?Set ARCHFORGE_POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  backend:
+    build:
+      context: .
+      dockerfile: infrastructure/backend.Dockerfile
+    environment:
+      ARCHFORGE_DATABASE_HOST: db
+      ARCHFORGE_DATABASE_NAME: archforge
+      ARCHFORGE_DATABASE_USER: archforge
+      ARCHFORGE_DATABASE_PASSWORD: ${ARCHFORGE_POSTGRES_PASSWORD:?Set ARCHFORGE_POSTGRES_PASSWORD in .env}
+    depends_on:
+      db:
+        condition: service_healthy
+        restart: true
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn archforge.app:app --host 0.0.0.0 --port 8010"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8010/api/health', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    ports:
+      - "127.0.0.1:${ARCHFORGE_API_PORT:-8010}:8010"
+
+  frontend:
+    build:
+      context: .
+      dockerfile: infrastructure/frontend.Dockerfile
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    ports:
+      - "127.0.0.1:${ARCHFORGE_WEB_PORT:-5173}:80"
+
+volumes:
+  postgres-data:
