@@ -4,10 +4,23 @@ export class ApiError extends Error {
   constructor(public readonly status: number, message: string) { super(message); }
 }
 
-async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+let apiWorkspace: string | null = null;
+
+export const setApiWorkspace = (id: string | null) => { apiWorkspace = id; };
+export const getApiWorkspace = () => apiWorkspace;
+
+export function apiHeaders(method = 'GET'): Record<string, string> {
+  return {
+    ...(apiWorkspace ? { 'X-ArchForge-Workspace': apiWorkspace } : {}),
+    ...(!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase()) ? { 'X-ArchForge-Request': '1' } : {}),
+  };
+}
+
+export async function request<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch('/api' + path, {
     method,
-    ...(body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    headers: { ...apiHeaders(method), ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
@@ -32,6 +45,10 @@ export const api = {
   validate: (graph: unknown) => request<Architecture>('/architecture/validate', 'POST', graph),
   analyze: (graph: Architecture) => request<Analysis>('/architecture/analyze', 'POST', graph),
   propose: (brief: DesignBrief) => request<Proposal>('/architect/propose', 'POST', brief),
+  provider: () => request<{ configured: boolean; model: string | null; host: string | null }>('/architect/provider'),
+  pricingCatalog: () => request<PricingCatalog>('/pricing/catalog'),
+  price: (architecture: Architecture, hours: number, storage_gib: number, egress_gib: number, profiles: Record<string, 'small' | 'medium'>) =>
+    request<PricingComparison>('/pricing/compare', 'POST', { architecture, hours, storage_gib, egress_gib, profiles }),
   optimize: (architecture: Architecture, config: RunConfig) =>
     request<Experiment>('/optimize', 'POST', { architecture, config, max_candidates: 4 }),
   compare: (baseline: Architecture, candidate: Architecture, config: RunConfig) =>
@@ -45,3 +62,17 @@ export const api = {
 };
 
 export const isTerminal = (status: SimulationJob['status']) => ['completed', 'cancelled', 'failed'].includes(status);
+
+export interface PricingSku {
+  id: string; name: string; profile: 'small' | 'medium' | 'storage' | 'transfer'; unit: string; rate: number; source: string;
+}
+export interface PricingCatalog {
+  version: string; retrieved_at: string; currency: string; assumptions: string[];
+  providers: { id: string; name: string; region: string; skus: PricingSku[] }[];
+}
+export interface PricingComparison {
+  version: string; currency: string; assumptions: string[];
+  providers: { id: string; name: string; region: string; compute: number; storage: number; total: number;
+    transfer: number; items: { node_id: string; label: string; sku: string; quantity: number;
+      metered_hours: number; rate: number; subtotal: number }[] }[];
+}

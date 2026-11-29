@@ -326,6 +326,15 @@ progress::-moz-progress-bar { background: var(--accent) }
 .report-preview { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font: 12px/1.7 var(--mono); margin: 0;
   border: 1px solid var(--border-soft); background: var(--bg); border-radius: 7px; padding: 12px }
 .settings { max-width: 700px }
+.settings-stack { display: grid; gap: 12px; max-width: 700px }
+.language-select { color: var(--text); background: var(--surface-raised); border: 1px solid var(--border);
+  border-radius: 6px; padding: 5px; font-size: 12px; max-width: 120px }
+.viewer-diagram { padding: 12px; color: var(--muted) }
+.viewer-diagram img { display: block; width: 100%; max-height: 62vh; margin-top: 8px; border-radius: 6px; object-fit: contain }
+.cost-tabs { justify-self: start }
+.cloud-profiles label + label { margin-top: 8px }
+.quote-total { color: var(--teal) }
+.cloud-quote a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px }
 .settings > div + div { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border-soft) }
 
 .welcome { min-height: 100dvh; max-width: 1520px; margin: auto; padding: 0 clamp(16px,5vw,72px) }

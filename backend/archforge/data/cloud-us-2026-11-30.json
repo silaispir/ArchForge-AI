@@ -1,0 +1,41 @@
+{
+  "version": "us-2026-11-30.1",
+  "retrieved_at": "2026-11-30",
+  "currency": "USD",
+  "assumptions": [
+    "Each included replica runs on one Linux on-demand VM for the selected hours. Small and medium correspond to 2 and 4 GiB of RAM. CPU performance and sustained capacity vary by SKU.",
+    "Each provider uses a Virginia region. CPU credits, disks, public IPv4, managed-service premiums, operations, support, tax and discounts are excluded.",
+    "Client, external API, CDN and object storage nodes receive no VM charge. Enter aggregate object capacity separately. All other node types use self-hosted VM pricing.",
+    "Object storage uses average capacity for a full month, independently of VM uptime, up to 50 TiB.",
+    "Internet transfer assumes North American recipients and unused account allowances. This estimate covers up to 1,024 GiB of total outbound traffic and treats Azure bandwidth GB as decimal."
+  ],
+  "providers": [
+    {
+      "id": "aws", "name": "AWS", "region": "us-east-1",
+      "skus": [
+        {"id":"t3.small","name":"EC2 t3.small","profile":"small","rate":0.0208,"unit":"hour","meter_id":"QA3NBPZEQKZ2K9AR.JRTCKXETXF.6YS6EN2CT7","source":"https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261124231417/us-east-1/index.csv"},
+        {"id":"t3.medium","name":"EC2 t3.medium","profile":"medium","rate":0.0416,"unit":"hour","meter_id":"NN4EGUUQRWVYP98C.JRTCKXETXF.6YS6EN2CT7","source":"https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261124231417/us-east-1/index.csv"},
+        {"id":"s3-standard","name":"S3 Standard, first 50 TiB","profile":"storage","rate":0.023,"unit":"GiB-month","meter_id":"WP9ANXZGBYYSGJEA","source":"https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/20261129213300/us-east-1/index.json"},
+        {"id":"ec2-internet-out","name":"Internet data transfer out","profile":"transfer","rate":0.09,"unit":"GiB","free_quantity":100,"meter_id":"HQEH3ZWJVT46JHRG","source":"https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/20261119105841/us-east-1/index.json","allowance_source":"https://aws.amazon.com/ec2/pricing/on-demand/"}
+      ]
+    },
+    {
+      "id": "azure", "name": "Microsoft Azure", "region": "eastus",
+      "skus": [
+        {"id":"Standard_B1ms","name":"Virtual Machines B1ms","profile":"small","rate":0.0207,"unit":"hour","meter_id":"5f4181a3-1b7a-4d22-8993-53944136a0c2","source":"https://prices.azure.com/api/retail/prices?$filter=meterId%20eq%20%275f4181a3-1b7a-4d22-8993-53944136a0c2%27%20and%20priceType%20eq%20%27Consumption%27"},
+        {"id":"Standard_B2s","name":"Virtual Machines B2s","profile":"medium","rate":0.0416,"unit":"hour","meter_id":"2c57ed84-f939-4f5c-ba90-782349a367b8","source":"https://prices.azure.com/api/retail/prices?$filter=meterId%20eq%20%272c57ed84-f939-4f5c-ba90-782349a367b8%27%20and%20priceType%20eq%20%27Consumption%27"},
+        {"id":"blob-hot-lrs","name":"General Block Blob v2, Hot LRS","profile":"storage","rate":0.0208,"unit":"GiB-month","meter_id":"272492b3-1c92-4a5f-bee9-52a8e10ca514","source":"https://prices.azure.com/api/retail/prices?$filter=meterId%20eq%20%27272492b3-1c92-4a5f-bee9-52a8e10ca514%27"},
+        {"id":"mgn-internet-out","name":"Microsoft Global Network internet egress","profile":"transfer","rate":0.087,"unit":"GB","free_quantity":100,"meter_id":"9995d93a-7d35-4d3f-9c69-7a7fea447ef4","source":"https://prices.azure.com/api/retail/prices?$filter=meterId%20eq%20%279995d93a-7d35-4d3f-9c69-7a7fea447ef4%27"}
+      ]
+    },
+    {
+      "id": "gcp", "name": "Google Cloud", "region": "us-east4",
+      "skus": [
+        {"id":"e2-small","name":"Compute Engine e2-small","profile":"small","rate":0.018867705,"unit":"hour","source":"https://cloud.google.com/products/compute/pricing/general-purpose?hl=en"},
+        {"id":"e2-medium","name":"Compute Engine e2-medium","profile":"medium","rate":0.03773541,"unit":"hour","source":"https://cloud.google.com/products/compute/pricing/general-purpose?hl=en"},
+        {"id":"gcs-standard","name":"Cloud Storage Standard, regional","profile":"storage","rate":0.023,"unit":"GiB-month","source":"https://cloud.google.com/storage/pricing"},
+        {"id":"premium-na-egress","name":"Premium Tier internet transfer to North America","profile":"transfer","rate":0.12,"unit":"GiB","free_quantity":0,"source":"https://cloud.google.com/vpc/pricing"}
+      ]
+    }
+  ]
+}

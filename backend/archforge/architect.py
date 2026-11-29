@@ -1,11 +1,13 @@
-"""Local requirements planner with transparent retrieval over architecture patterns."""
+"""Requirements planner with local pattern retrieval and an opt-in model provider."""
 
+import asyncio
 import math
 import re
 from typing import Literal
 
 from pydantic import Field
 
+from .provider import ArchitectProvider, ProviderFailure, configured_provider
 from .schema import Architecture, NodeType, Schema
 from .templates import list_templates
 
@@ -19,6 +21,8 @@ class Brief(Schema):
     monthly_budget: float = Field(default=500, ge=0, le=1_000_000)
     consistency: Literal["standard", "strong", "eventual"] = "standard"
     protected_ingress: bool = True
+    use_provider: bool = Field(default=False, strict=True)
+    language: Literal["en", "tr"] = "en"
 
 
 PATTERNS = {
@@ -46,13 +50,51 @@ PATTERNS = {
 }
 
 
-def plan_architecture(brief: Brief) -> dict:
+PATTERNS_TR = {
+    "commerce": ("Katalog okumalarını sipariş yazımlarından ayırın. Kataloğu önbelleğe alın ve sipariş işleme için kuyruk kullanın.",
+                 "Düşük trafikte modüler bir monolit işletim yükünü azaltabilir."),
+    "banking": ("Kimlik doğrulama ve risk kontrolünden sonra işlemi ilişkisel kayıt defterine yazın.",
+                "Risk kontrolleri hafifse tek bir işlem servisi tutarlılığı sağlamayı kolaylaştırabilir."),
+    "messaging": ("Mesaj dağıtımını olay akışına taşıyın ve çevrimiçi durumunu paylaşılan önbellekte tutun.",
+                  "Küçük gruplar ve esnek gecikme hedefleri için doğrudan yazma ve periyodik sorgulama yeterli olabilir."),
+    "video-streaming": ("Medya parçalarını uçta önbelleğe alın ve eksik parçaları nesne deposundan getirin.",
+                        "İzleyiciler tek bölgede yoğunlaşıyorsa tek bir kaynak yeterli olabilir."),
+    "news-api": ("Önbelleğe alınan manşetlerle makale okumalarını ayırın ve ortak içerik deposu kullanın.",
+                 "Her iki okuma yolu benzer ölçekleniyorsa ortak bir içerik API'si kod tekrarını azaltabilir."),
+    "ml-inference": ("İstek girişini çıkarım kapasitesinden ayırın ve yeniden kullanılabilir özellikleri önbelleğe alın.",
+                     "Gecikme kabul edilebiliyorsa toplu çıkarım servis maliyetini azaltabilir."),
+    "trading": ("Piyasa verilerini ve emir işlemeyi sınırlı kapasiteli mesaj akışlarıyla birbirinden ayırın.",
+                "Emir davranışını doğrularken tek bir borsa bağdaştırıcısı işletim yükünü azaltabilir."),
+}
+
+
+def plan_architecture(brief: Brief, provider: ArchitectProvider | None = None) -> dict:
     words = set(re.findall(r"[^\W_]+", (brief.name + " " + brief.requirements).casefold()))
     ranked = sorted(PATTERNS, key=lambda key: len(words & PATTERNS[key][0]), reverse=True)
     template_id = ranked[0]
     template = next(item for item in list_templates() if item["id"] == template_id)
     graph = template["architecture"].model_copy(deep=True, update={"name": brief.name.strip() or template["name"]})
     matched = sorted(words & PATTERNS[template_id][0])
+    retrieved = [key for key in ranked if words & PATTERNS[key][0]][:3] or [template_id]
+    turkish = brief.language == "tr"
+    decisions = {key: PATTERNS_TR[key] if turkish else PATTERNS[key][1:] for key in retrieved}
+    workload = {"duration_s": 20, "arrival_rps": brief.expected_rps, "arrival_pattern": "poisson", "seed": 42}
+    common = {"matched_terms": matched, "retrieved_patterns": retrieved, "workload": workload}
+    fallback_reason = None
+    if brief.use_provider:
+        try:
+            provider = provider or configured_provider()
+            patterns = [{"id": key, "decision": decisions[key][0], "alternative": decisions[key][1]} for key in retrieved]
+            proposal = asyncio.run(provider.propose(brief.model_dump(exclude={"use_provider"}), patterns))
+            proposal.architecture.name = graph.name
+            return {
+                **common, "method": "llm", "model": provider.model, "fallback_reason": None,
+                "template": template["name"], "architecture": proposal.architecture,
+                "decisions": proposal.decisions, "risks": proposal.risks, "assumptions": proposal.assumptions,
+                "alternative": proposal.alternative,
+            }
+        except ProviderFailure as exc:
+            fallback_reason = str(exc)
     data_nodes = []
     for node in graph.nodes:
         config = node.config
@@ -99,14 +141,33 @@ def plan_architecture(brief: Brief) -> dict:
         if any(edge.config.mode == "async" for edge in graph.edges)
         else "Use explicit synchronous dependencies between request-path services."
     )
+    if turkish:
+        assumptions = [
+            f"Tepe trafik {brief.expected_rps:g} istek/sn. İlk boyutlandırma her kopyanın kapasitesinin %70'ini hedefler.",
+            f"Erişilebilirlik hedefi %{brief.availability_target * 100:.3f}. Sabit tohumlu yük ve arıza deneyleriyle doğrulayın.",
+            f"Aylık maliyet, yapılandırılmış kopya ücretleri üzerinden 730 saat için {monthly:,.2f} USD.",
+        ]
+        risks = ["Servis kapasitesi ve gecikme şablon varsayımlarına dayanır. Bunları yük testi ölçümleriyle güncelleyin."]
+        if not matched:
+            risks.append("Gereksinimler bilinen bir kalıpla eşleşmedi. Varsayılan ticaret topolojisini gözden geçirin.")
+        if data_nodes:
+            risks.append("Doygunluk ve yük devri davranışını doğrulayın: " + ", ".join(data_nodes) + ".")
+        if brief.monthly_budget and monthly > brief.monthly_budget:
+            risks.append(f"Tahmini aylık maliyet {brief.monthly_budget:,.2f} USD bütçeyi aşıyor.")
+        if brief.consistency == "strong":
+            risks.append("İşlem yolunda güçlü tutarlılığı, eski veri okumalarını, asenkron tüketicileri ve yeniden denemeleri kontrol edin.")
+        dependency_decision = ("Asenkron işleri kuyruk ve işçi bağlantılarıyla gösterin."
+                               if any(edge.config.mode == "async" for edge in graph.edges)
+                               else "İstek yolundaki servisler arasında açık senkron bağımlılıklar kullanın.")
     return {
+        **common,
         "method": "rules-based",
+        "model": None,
+        "fallback_reason": fallback_reason,
         "template": template["name"],
-        "matched_terms": matched,
         "architecture": graph,
-        "workload": {"duration_s": 20, "arrival_rps": brief.expected_rps, "arrival_pattern": "poisson", "seed": 42},
-        "decisions": [PATTERNS[template_id][1], dependency_decision],
-        "alternative": PATTERNS[template_id][2],
+        "decisions": [decisions[template_id][0], dependency_decision],
+        "alternative": decisions[template_id][1],
         "assumptions": assumptions,
         "risks": risks,
     }

@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { useState } from 'react'
 import { ArrowLeft, ArrowRight, ChevronDown, Copy, GripVertical, Layers3, Search, Trash2, X } from 'lucide-react'
 import { NODE_CATALOG, type Architecture, type ArchEdge, type ArchNode, type EdgeConfig, type NodeConfig, type NodeType } from '../model'
@@ -7,27 +8,29 @@ export const dragMime = 'application/x-archforge-component'
 const catalog = Object.entries(NODE_CATALOG) as [NodeType, (typeof NODE_CATALOG)[NodeType]][]
 
 export function Library({ onAdd, onClose }: { onAdd: (type: NodeType) => void; onClose: () => void }) {
+  const { t, formatLocale } = useI18n();
   const [query, setQuery] = useState('')
   const groups = new Map<string, typeof catalog>()
   for (const entry of catalog) {
     const [type, info] = entry
-    if (!(`${type} ${info.name} ${info.category} ${info.description}`).toLowerCase().includes(query.trim().toLowerCase())) continue
+    const searchable = [type, info.name, info.category, t(info.name), t(info.category), t(info.description)].join(' ');
+    if (!searchable.toLocaleLowerCase(formatLocale).includes(query.trim().toLocaleLowerCase(formatLocale))) continue
     if (!groups.has(info.category)) groups.set(info.category, [])
     groups.get(info.category)!.push(entry)
   }
-  return <aside className="sf-panel" aria-label="Component library">
-    <div className="sf-panel-title"><div><Layers3 size={16}/><h3>Component library</h3></div><button className="sf-icon-button" aria-label="Close component library" onClick={onClose}><X size={15}/></button></div>
-    <label className="sf-library-search"><Search size={14}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Find a component…" aria-label="Find a component"/></label>
+  return <aside className="sf-panel" aria-label={t("Component library")}>
+    <div className="sf-panel-title"><div><Layers3 size={16}/><h3>{t("Component library")}</h3></div><button className="sf-icon-button" aria-label={t("Close component library")} onClick={onClose}><X size={15}/></button></div>
+    <label className="sf-library-search"><Search size={14}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t("Find a component…")} aria-label={t("Find a component")}/></label>
     <div className="sf-panel-scroll sf-catalog">
-      {[...groups].map(([category, entries]) => <section key={category}><h4>{category}</h4>
+      {[...groups].map(([category, entries]) => <section key={category}><h4>{t(category)}</h4>
         {entries.map(([type, info]) => <button key={type} type="button" className="sf-library-item" style={accent(info.color)} onClick={() => onAdd(type)} draggable
-          onDragStart={e => { e.dataTransfer.setData(dragMime, type); e.dataTransfer.effectAllowed = 'copy' }} title={info.description}>
-          <span className="sf-library-icon"><ComponentIcon type={type}/></span><span>{info.name}</span><GripVertical size={13} className="sf-grip"/>
+          onDragStart={e => { e.dataTransfer.setData(dragMime, type); e.dataTransfer.effectAllowed = 'copy' }} title={t(info.description)}>
+          <span className="sf-library-icon"><ComponentIcon type={type}/></span><span>{t(info.name)}</span><GripVertical size={13} className="sf-grip"/>
         </button>)}
       </section>)}
-      {groups.size === 0 && <p className="sf-empty-search">No components match “{query}”.</p>}
+      {groups.size === 0 && <p className="sf-empty-search">{t('No components match “{query}”.', { query })}</p>}
     </div>
-    <div className="sf-panel-hint"><GripVertical size={12}/>Drag or click to add</div>
+    <div className="sf-panel-hint"><GripVertical size={12}/>{t("Drag or click to add")}</div>
   </aside>
 }
 
@@ -72,40 +75,41 @@ export function Inspector({ node, edge, architecture, onNode, onEdge, onBack, on
   node?: ArchNode; edge?: ArchEdge; architecture: Architecture; onNode: (n: ArchNode) => void; onEdge: (e: ArchEdge) => void
   onBack: () => void; onDuplicate: () => void; onDelete: () => void
 }) {
+  const { t } = useI18n();
   function numeric(fields: Field[]) {
-    return node && fields.map(([key, label, min, max, step]) => <NumericField key={key} label={label} min={min} max={max} step={step} value={node.config[key]}
+    return node && fields.map(([key, label, min, max, step]) => <NumericField key={key} label={t(label)} min={min} max={max} step={step} value={node.config[key]}
       onSave={v => onNode({ ...node, config: { ...node.config, [key]: v } })}/>)
   }
   const edgeConfig = (value: Partial<EdgeConfig>) => { if (edge) onEdge({ ...edge, config: { ...edge.config, ...value } }) }
   const ModeIcon = edge ? modeIcons[edge.config.mode] : null
-  return <aside className="sf-panel sf-inspector" aria-label="Properties inspector">
-    <div className="sf-panel-title"><div><button className="sf-icon-button" aria-label="Back to component library" onClick={onBack}><ArrowLeft size={15}/></button><h3>Inspector</h3></div><span className="sf-id-tag">{node ? 'NODE' : 'EDGE'}</span></div>
+  return <aside className="sf-panel sf-inspector" aria-label={t("Properties inspector")}>
+    <div className="sf-panel-title"><div><button className="sf-icon-button" aria-label={t("Back to component library")} onClick={onBack}><ArrowLeft size={15}/></button><h3>{t("Inspector")}</h3></div><span className="sf-id-tag">{node ? t("NODE") : t("EDGE")}</span></div>
     <div className="sf-panel-scroll" key={node?.id ?? edge?.id}>
       {node && <>
-        <div className="sf-inspect-name" style={accent(NODE_CATALOG[node.type].color)}><span className="sf-library-icon"><ComponentIcon type={node.type} size={20}/></span><div><small>{NODE_CATALOG[node.type].category}</small><strong>{NODE_CATALOG[node.type].name}</strong></div></div>
-        <div className="sf-edit-name"><TextField label="Component name" value={node.label} maxLength={90} required onSave={label => onNode({ ...node, label })}/></div>
-        <SettingGroup title="Resources" open>{numeric(resources)}</SettingGroup>
-        <SettingGroup title="Reliability">{numeric(reliability)}</SettingGroup>
-        <SettingGroup title="Traffic and security">{numeric(workload)}
-          <label className="sf-field sf-text-field"><span>Load balancing</span><select value={node.config.balancing} onChange={e => onNode({ ...node, config: { ...node.config, balancing: e.target.value as NodeConfig['balancing'] } })}>
-            {['round_robin','weighted_round_robin','least_connections','random','consistent_hashing'].map(i => <option key={i} value={i}>{i.replaceAll('_', ' ')}</option>)}</select></label>
-          <TextField label="Region" value={node.config.region} maxLength={48} required onSave={region => onNode({ ...node, config: { ...node.config, region } })}/>
-          {(['authenticated','public'] as const).map(k => <label className="sf-field" key={k}><span>{k === 'public' ? 'Public access' : 'Authenticated'}</span><input type="checkbox" checked={node.config[k]} onChange={e => onNode({ ...node, config: { ...node.config, [k]: e.target.checked } })}/></label>)}
+        <div className="sf-inspect-name" style={accent(NODE_CATALOG[node.type].color)}><span className="sf-library-icon"><ComponentIcon type={node.type} size={20}/></span><div><small>{t(NODE_CATALOG[node.type].category)}</small><strong>{t(NODE_CATALOG[node.type].name)}</strong></div></div>
+        <div className="sf-edit-name"><TextField label={t("Component name")} value={node.label} maxLength={90} required onSave={label => onNode({ ...node, label })}/></div>
+        <SettingGroup title={t("Resources")} open>{numeric(resources)}</SettingGroup>
+        <SettingGroup title={t("Reliability")}>{numeric(reliability)}</SettingGroup>
+        <SettingGroup title={t("Traffic and security")}>{numeric(workload)}
+          <label className="sf-field sf-text-field"><span>{t("Load balancing")}</span><select value={node.config.balancing} onChange={e => onNode({ ...node, config: { ...node.config, balancing: e.target.value as NodeConfig['balancing'] } })}>
+            {['round_robin','weighted_round_robin','least_connections','random','consistent_hashing'].map(i => <option key={i} value={i}>{t(i).replaceAll('_', ' ')}</option>)}</select></label>
+          <TextField label={t("Region")} value={node.config.region} maxLength={48} required onSave={region => onNode({ ...node, config: { ...node.config, region } })}/>
+          {(['authenticated','public'] as const).map(k => <label className="sf-field" key={k}><span>{k === 'public' ? t("Public access") : t("Authenticated")}</span><input type="checkbox" checked={node.config[k]} onChange={e => onNode({ ...node, config: { ...node.config, [k]: e.target.checked } })}/></label>)}
         </SettingGroup>
       </>}
       {edge && <>
-        <div className="sf-inspect-name" style={accent('#a599f3')}><span className="sf-library-icon">{ModeIcon && <ModeIcon size={19}/>}</span><div><small>Connection</small><strong>{edge.config.mode}</strong></div></div>
+        <div className="sf-inspect-name" style={accent('#a599f3')}><span className="sf-library-icon">{ModeIcon && <ModeIcon size={19}/>}</span><div><small>{t("Connection")}</small><strong>{t(edge.config.mode)}</strong></div></div>
         <div className="sf-connection-ends"><span>{architecture.nodes.find(n => n.id === edge.source)?.label}</span><ArrowRight size={13}/><span>{architecture.nodes.find(n => n.id === edge.target)?.label}</span></div>
-        <SettingGroup title="Connection settings" open>
-          <TextField label="Label" value={edge.config.label} maxLength={40} onSave={label => edgeConfig({ label })}/>
-          <label className="sf-field"><span>Mode</span><select value={edge.config.mode} onChange={e => edgeConfig({ mode: e.target.value as EdgeConfig['mode'] })}>
-            {Object.keys(modeIcons).map(m => <option value={m} key={m} disabled={edge.source === edge.target && m !== 'feedback'}>{m}</option>)}</select></label>
-          <NumericField label="Latency (ms)" value={edge.config.latency_ms} min={0} max={60000} onSave={latency_ms => edgeConfig({ latency_ms })}/>
-          <NumericField label="Weight" value={edge.config.weight} min={Number.MIN_VALUE} max={10000} onSave={weight => edgeConfig({ weight })}/>
-          <label className="sf-field"><span>Encrypted (TLS)</span><input type="checkbox" checked={edge.config.tls} onChange={e => edgeConfig({ tls: e.target.checked })}/></label>
+        <SettingGroup title={t("Connection settings")} open>
+          <TextField label={t("Label")} value={edge.config.label} maxLength={40} onSave={label => edgeConfig({ label })}/>
+          <label className="sf-field"><span>{t("Mode")}</span><select value={edge.config.mode} onChange={e => edgeConfig({ mode: e.target.value as EdgeConfig['mode'] })}>
+            {Object.keys(modeIcons).map(m => <option value={m} key={m} disabled={edge.source === edge.target && m !== 'feedback'}>{t(m)}</option>)}</select></label>
+          <NumericField label={t("Latency (ms)")} value={edge.config.latency_ms} min={0} max={60000} onSave={latency_ms => edgeConfig({ latency_ms })}/>
+          <NumericField label={t("Weight")} value={edge.config.weight} min={Number.MIN_VALUE} max={10000} onSave={weight => edgeConfig({ weight })}/>
+          <label className="sf-field"><span>{t("Encrypted (TLS)")}</span><input type="checkbox" checked={edge.config.tls} onChange={e => edgeConfig({ tls: e.target.checked })}/></label>
         </SettingGroup>
       </>}
     </div>
-    <div className="sf-inspect-actions">{node && <button onClick={onDuplicate}><Copy size={13}/>Duplicate</button>}<button onClick={onDelete}><Trash2 size={13}/>Delete</button></div>
+    <div className="sf-inspect-actions">{node && <button onClick={onDuplicate}><Copy size={13}/>{t("Duplicate")}</button>}<button onClick={onDelete}><Trash2 size={13}/>{t("Delete")}</button></div>
   </aside>
 }

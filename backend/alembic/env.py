@@ -1,5 +1,6 @@
 from alembic import context
 
+from archforge import accounts
 from archforge.simulation_history import SimulationRun
 from archforge.storage import Base, database_url, make_database
 

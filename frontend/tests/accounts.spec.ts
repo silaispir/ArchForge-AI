@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test';
+
+test('registers an account, switches private workspaces, and signs back in', async ({ page }) => {
+  test.skip(process.env.ARCHFORGE_AUTH_MODE !== 'accounts', 'Runs against the account-mode server.');
+  const username = 'architect_' + Date.now();
+  const password = 'long private workspace password';
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
+  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.getByLabel('Username', { exact: true }).fill(username);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Create account', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Account and workspace' })).toBeVisible();
+  const switcher = page.getByLabel('Active workspace');
+  const original = await switcher.inputValue();
+  await page.getByLabel('New workspace name').fill('Planning team');
+  await page.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(switcher.locator('option:checked')).toHaveText('Planning team');
+  await page.getByRole('link', { name: 'Projects', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Projects', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await switcher.selectOption(original);
+  await expect(switcher.locator('option:checked')).toContainText(username);
+  await page.getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('heading', { name: 'Sign in to your workspace' })).toBeVisible();
+  await page.getByLabel('Username', { exact: true }).fill(username);
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(switcher.locator('option')).toHaveCount(2);
+});

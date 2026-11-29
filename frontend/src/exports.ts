@@ -1,4 +1,6 @@
 import { NODE_CATALOG, type Analysis, type Architecture, type RunResult } from './model';
+import { translate, type Locale } from './i18n';
+import { findingText } from './findingText';
 
 const escapeXml = (value: string) => value.replace(/[&<>"']/g, char => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
@@ -87,25 +89,30 @@ export async function exportPng(graph: Architecture) {
   }
 }
 
-export function markdownReport(graph: Architecture, analysis: Analysis, result?: RunResult) {
+export function markdownReport(graph: Architecture, analysis: Analysis, result?: RunResult, locale: Locale = 'en') {
+  const t = (text: string) => translate(locale, text);
+  const number = new Intl.NumberFormat(locale === 'tr' ? 'tr-TR' : 'en-US', { maximumFractionDigits: 3 });
   const plain = (value: string) => value.replace(/[\r\n]/g, ' ').replace(/[|#*<>]/g, '');
   const nodeLabels = new Map(graph.nodes.map(node => [node.id, plain(node.label)]));
   const identifiers = new Map(graph.nodes.map((node, index) => [node.id, 'n' + index]));
   const mermaid = ['flowchart LR',
     ...graph.nodes.map(node => '  ' + identifiers.get(node.id) + '["' + plain(node.label).replace(/"/g, "'") + '"]'),
     ...graph.edges.map(edge => '  ' + identifiers.get(edge.source) + ' --> ' + identifiers.get(edge.target))].join('\n');
-  const rows = graph.nodes.map(node => '| ' + plain(node.label) + ' | ' + NODE_CATALOG[node.type].name + ' | ' +
+  const rows = graph.nodes.map(node => '| ' + plain(node.label) + ' | ' + t(NODE_CATALOG[node.type].name) + ' | ' +
     node.config.replicas + ' | ' + node.config.capacity_rps + ' |');
-  const findings = [...analysis.findings, ...analysis.security].map(finding => '- **' + finding.severity + '** ' + plain(finding.detail));
+  const findings = [...analysis.findings, ...analysis.security].map(finding => '- **' + t(finding.severity) + '** ' + plain(findingText(finding, graph, analysis, locale)));
   const summary = result?.summary;
   return [
-    '# ' + plain(graph.name), '', '## Architecture', '', '```mermaid', mermaid, '```', '',
-    '| Component | Type | Replicas | Configured req/s per replica |', '| --- | --- | ---: | ---: |', ...rows, '',
-    '## Graph analysis', '', 'Critical path: ' + (analysis.critical_path.map(id => nodeLabels.get(id)).join(' → ') || 'Unavailable'),
-    'Configured critical path latency: ' + (analysis.critical_path_latency_ms ?? 'Unavailable') + ' ms', '',
-    '## Findings', '', ...(findings.length ? findings : ['Checks returned no findings.']), '',
-    '## Cost assumptions', '', 'Configured fixed compute estimate: $' + analysis.estimated_hourly_cost.toFixed(3) + '/h.', '',
-    ...(summary ? ['## Simulated performance', '', summary.requests + ' arrivals, ' + summary.throughput_rps.toFixed(1) +
-      ' successful req/s, P95 ' + (summary.p95_latency_ms?.toFixed(1) ?? '—') + ' ms.', ''] : []),
+    '# ' + plain(graph.name), '', '## ' + t('Architecture'), '', '```mermaid', mermaid, '```', '',
+    '| ' + ['Component', 'Type', 'Replicas', 'Configured req/s per replica'].map(t).join(' | ') + ' |',
+    '| --- | --- | ---: | ---: |', ...rows, '',
+    '## ' + t('Graph analysis'), '', t('Critical path') + ' — ' + (analysis.critical_path.map(id => nodeLabels.get(id)).join(' → ') || t('Unavailable')),
+    t('Configured critical path latency') + ' — ' + (analysis.critical_path_latency_ms == null ? t('Unavailable') : number.format(analysis.critical_path_latency_ms) + ' ms'), '',
+    '## ' + t('Findings'), '', ...(findings.length ? findings : [t('Checks returned no findings.')]), '',
+    '## ' + t('Cost assumptions'), '', t('Configured fixed compute estimate') + ' — ' + number.format(analysis.estimated_hourly_cost) + ' USD/' + t('hour') + '.', '',
+    ...(summary ? ['## ' + t('Simulated performance'), '', translate(locale, '{arrivals} arrivals, {throughput} successful req/s, P95 {p95} ms.', {
+      arrivals: number.format(summary.requests), throughput: number.format(summary.throughput_rps),
+      p95: summary.p95_latency_ms == null ? '—' : number.format(summary.p95_latency_ms),
+    }), ''] : []),
   ].join('\n');
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, isTerminal } from './api';
+import { api, getApiWorkspace, isTerminal } from './api';
 import type { Architecture, RunConfig, SimulationJob } from './model';
 
 type RunState = {
@@ -39,7 +39,9 @@ export function useSimulation(projectId?: string) {
     let disposed = false;
     let polling: number | undefined;
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const socket = new WebSocket(protocol + '//' + location.host + '/api/simulations/' + jobId + '/ws');
+    const workspace = getApiWorkspace();
+    const socket = new WebSocket(protocol + '//' + location.host + '/api/simulations/' + jobId + '/ws' +
+      (workspace ? '?workspace=' + encodeURIComponent(workspace) : ''));
     const recover = () => {
       if (disposed || polling !== undefined || !active.current || isTerminal(active.current.status)) return;
       const tick = async () => {

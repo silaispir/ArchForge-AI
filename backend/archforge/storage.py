@@ -55,6 +55,20 @@ class Revision(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class WorkspaceProject(Base):
+    __tablename__ = "workspace_projects"
+
+    project_id: Mapped[str] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), primary_key=True)
+    workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id", ondelete="RESTRICT"), index=True)
+
+
+def project_scope(workspace_id: str | None):
+    mapping = select(WorkspaceProject.project_id).where(WorkspaceProject.project_id == Project.id)
+    if workspace_id is None:
+        return ~mapping.exists()
+    return mapping.where(WorkspaceProject.workspace_id == workspace_id).exists()
+
+
 def make_database(url: str | URL):
     engine = create_engine(url, pool_pre_ping=True)
     if engine.dialect.name == "sqlite":
@@ -66,16 +80,24 @@ def make_database(url: str | URL):
     return engine, sessionmaker(engine, expire_on_commit=False)
 
 
-def create_project(session: Session, architecture: Architecture, project_id: str | None = None) -> dict:
+def add_project(session: Session, architecture: Architecture, project_id: str | None = None,
+                workspace_id: str | None = None) -> dict:
     timestamp = now()
     project = Project(id=project_id or str(uuid4()), name=architecture.name, revision=1, updated_at=timestamp)
     snapshot = Revision(project_id=project.id, revision=1, architecture=architecture.model_dump(mode="json"),
                         created_at=timestamp)
-    with session.begin():
-        session.add(project)
-        session.flush()
-        session.add(snapshot)
+    session.add(project)
+    session.flush()
+    session.add(snapshot)
+    if workspace_id is not None:
+        session.add(WorkspaceProject(project_id=project.id, workspace_id=workspace_id))
     return project_payload(project, snapshot)
+
+
+def create_project(session: Session, architecture: Architecture, project_id: str | None = None,
+                   workspace_id: str | None = None) -> dict:
+    with session.begin():
+        return add_project(session, architecture, project_id, workspace_id)
 
 
 def seed_workspace(factory, architecture: Architecture):
@@ -102,11 +124,11 @@ def project_payload(project: Project, snapshot: Revision | None = None) -> dict:
     return payload
 
 
-def read_project(session: Session, project_id: str) -> dict | None:
+def read_project(session: Session, project_id: str, workspace_id: str | None = None) -> dict | None:
     row = session.execute(
         select(Project, Revision).join(
             Revision, (Revision.project_id == Project.id) & (Revision.revision == Project.revision)
-        ).where(Project.id == project_id)
+        ).where(Project.id == project_id, project_scope(workspace_id))
     ).one_or_none()
     return project_payload(*row) if row else None
 
@@ -115,8 +137,9 @@ class RevisionConflict(Exception):
     pass
 
 
-def save_project(session: Session, project_id: str, expected_revision: int, architecture: Architecture) -> dict | None:
-    current = read_project(session, project_id)
+def save_project(session: Session, project_id: str, expected_revision: int, architecture: Architecture,
+                 workspace_id: str | None = None) -> dict | None:
+    current = read_project(session, project_id, workspace_id)
     if current is None:
         return None
     graph = architecture.model_dump(mode="json")
@@ -127,7 +150,7 @@ def save_project(session: Session, project_id: str, expected_revision: int, arch
     timestamp = now()
     next_revision = expected_revision + 1
     updated = session.execute(update(Project).where(
-        Project.id == project_id, Project.revision == expected_revision
+        Project.id == project_id, Project.revision == expected_revision, project_scope(workspace_id)
     ).values(name=architecture.name, revision=next_revision, updated_at=timestamp))
     if updated.rowcount != 1:
         raise RevisionConflict

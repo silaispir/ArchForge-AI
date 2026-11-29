@@ -1,3 +1,4 @@
+import { useI18n } from './i18n';
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -5,6 +6,7 @@ import {
   FileJson, FileText, Folder, Layers3, LoaderCircle, Network, Search, Server, Terminal,
 } from 'lucide-react'
 import { download } from './exports'
+import { apiHeaders } from './api'
 import { graphFingerprint, type Architecture } from './model'
 import './build-studio.css'
 
@@ -20,7 +22,7 @@ const commonFile = (path: string) => path === 'README.md' || path === 'architect
 
 async function generate(endpoint: 'preview' | 'archive', architecture: Architecture, runtime: Runtime, signal?: AbortSignal) {
   const response = await fetch('/api/generation/' + endpoint, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { ...apiHeaders('POST'), 'Content-Type': 'application/json' },
     body: JSON.stringify({ architecture, runtime }), signal,
   })
   if (!response.ok) {
@@ -76,6 +78,7 @@ function lineCode(line: string) {
 }
 
 function FilePreview({ file }: { file: SourceFile }) {
+  const { t } = useI18n();
   const [page, setPage] = useState(0)
   const [copyStatus, setCopyStatus] = useState('')
   const lines = useMemo(() => file.content.trimEnd().split('\n'), [file.content])
@@ -83,24 +86,25 @@ function FilePreview({ file }: { file: SourceFile }) {
   const count = Math.ceil(lines.length / pageSize)
   async function copy() {
     try { await navigator.clipboard.writeText(file.content); setCopyStatus('Copied') }
-    catch { setCopyStatus('Copy unavailable in this browser') }
+    catch { setCopyStatus(t("Copy unavailable in this browser")) }
   }
-  return <section className="bs-preview" aria-label="File preview">
+  return <section className="bs-preview" aria-label={t("File preview")}>
     <header><span><FileIcon path={file.path}/><strong>{file.path}</strong></span>
-      <button type="button" onClick={copy} aria-label="Copy file" title="Copy file">{copyStatus === 'Copied' ? <Check size={14}/> : <Copy size={14}/>}<span>{copyStatus || 'Copy'}</span></button></header>
+      <button type="button" onClick={copy} aria-label={t("Copy file")} title={t("Copy file")}>{copyStatus === 'Copied' ? <Check size={14}/> : <Copy size={14}/>}<span>{copyStatus || 'Copy'}</span></button></header>
     <div className="bs-code" tabIndex={0} aria-label={'Contents of ' + file.path}>
       <pre><code>{lines.slice(page * pageSize, (page + 1) * pageSize).map((line, i) => <span className="bs-line" key={i}>
         <span aria-hidden className="bs-line-no">{page * pageSize + i + 1}</span><span>{lineCode(line)}</span>
       </span>)}</code></pre>
     </div>
-    <footer><span>{lines.length.toLocaleString()} lines</span>{count > 1 && <div>
-      <button type="button" disabled={!page} onClick={() => setPage(n => n - 1)}>Previous</button><span>{page + 1} / {count}</span>
-      <button type="button" disabled={page + 1 === count} onClick={() => setPage(n => n + 1)}>Next</button>
+    <footer><span>{lines.length.toLocaleString()}{' '}{t("lines")}</span>{count > 1 && <div>
+      <button type="button" disabled={!page} onClick={() => setPage(n => n - 1)}>{t("Previous")}</button><span>{page + 1} / {count}</span>
+      <button type="button" disabled={page + 1 === count} onClick={() => setPage(n => n + 1)}>{t("Next")}</button>
     </div>}<span>UTF-8</span></footer>
   </section>
 }
 
 export default function BuildStudio({ architecture, mode }: { architecture: Architecture; mode: Mode }) {
+  const { t } = useI18n();
   const [runtime, setRuntime] = useState<Runtime>(() => {
     try { const value = localStorage.getItem(runtimeStorage); return value && Object.hasOwn(runtimes, value) ? value as Runtime : 'fastapi' }
     catch { return 'fastapi' }
@@ -124,7 +128,7 @@ export default function BuildStudio({ architecture, mode }: { architecture: Arch
     if (!bundle) return
     setDownloading(true); setDownloadError('')
     try { const response = await generate('archive', architecture, runtime); download(await response.blob(), bundle.archive_name, 'application/zip') }
-    catch (error) { setDownloadError(error instanceof Error ? error.message : 'Download failed.') }
+    catch (error) { setDownloadError(error instanceof Error ? error.message : t("Download failed.")) }
     finally { setDownloading(false) }
   }
   function chooseRuntime(value: Runtime) {
@@ -132,35 +136,35 @@ export default function BuildStudio({ architecture, mode }: { architecture: Arch
     try { localStorage.setItem(runtimeStorage, value) } catch { /* Runtime selection still applies in memory. */ }
   }
   return <div className="bs-studio">
-    <section className="surface bs-config" aria-label="Generation settings">
+    <section className="surface bs-config" aria-label={t("Generation settings")}>
       <div className="bs-project"><span className={'bs-symbol ' + (mode === 'code' ? '' : 'teal')}>{mode === 'code' ? <Terminal size={21}/> : <Boxes size={21}/>}</span>
-        <div><span>Source architecture</span><strong>{architecture.name}</strong></div></div>
-      <label className="bs-runtime"><span>Application runtime</span><select value={runtime} onChange={e => chooseRuntime(e.target.value as Runtime)}>
+        <div><span>{t("Source architecture")}</span><strong>{architecture.name}</strong></div></div>
+      <label className="bs-runtime"><span>{t("Application runtime")}</span><select value={runtime} onChange={e => chooseRuntime(e.target.value as Runtime)}>
         {Object.entries(runtimes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <button type="button" className="button primary" onClick={downloadBundle} disabled={!bundle || downloading}>
-        {downloading ? <LoaderCircle size={15} className="bs-spin"/> : <ArrowDownToLine size={15}/>} {downloading ? 'Preparing ZIP…' : 'Download bundle'}</button>
+        {downloading ? <LoaderCircle size={15} className="bs-spin"/> : <ArrowDownToLine size={15}/>} {downloading ? t("Preparing ZIP…") : t("Download bundle")}</button>
     </section>
     {(preview.isError || downloadError) && <div className="surface bs-error" role="alert">{downloadError || preview.error?.message}
-      {preview.isError && <button type="button" className="button" onClick={() => void preview.refetch()}>Retry</button>}</div>}
-    {preview.isPending && <div className="surface bs-loading"><LoaderCircle size={18} className="bs-spin"/>Generating preview…</div>}
+      {preview.isError && <button type="button" className="button" onClick={() => void preview.refetch()}>{t("Retry")}</button>}</div>}
+    {preview.isPending && <div className="surface bs-loading"><LoaderCircle size={18} className="bs-spin"/>{t("Generating preview…")}</div>}
     {bundle && <>
       <div className="surface bs-browser">
-        <aside aria-label="Generated files" className="bs-explorer">
-          <div className="bs-section-title"><Layers3 size={15}/><h2>{mode === 'code' ? 'Source files' : 'Infrastructure files'}</h2><span>{files.length}</span></div>
-          <label className="bs-search"><Search size={13}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder="Filter files…" aria-label="Filter files"/></label>
+        <aside aria-label={t("Generated files")} className="bs-explorer">
+          <div className="bs-section-title"><Layers3 size={15}/><h2>{mode === 'code' ? t("Source files") : t("Infrastructure files")}</h2><span>{files.length}</span></div>
+          <label className="bs-search"><Search size={13}/><input value={query} onChange={e => setQuery(e.target.value)} placeholder={t("Filter files…")} aria-label={t("Filter files")}/></label>
           <div className="bs-tree"><Explorer tree={tree} active={active?.path ?? ''} onSelect={setSelectedPath} query={query}/>
-            {!tree.files.length && !tree.folders.size && <p>No matching files.</p>}</div>
+            {!tree.files.length && !tree.folders.size && <p>{t("No matching files.")}</p>}</div>
         </aside>
         {active && <FilePreview key={runtime + active.path + fingerprint} file={active}/>}
       </div>
-      <section className="surface bs-coverage"><div className="panel-heading"><div><h2>Workload coverage</h2>
-        <p>{!bundle.workloads.length ? 'Add an application service, gateway, worker, container, or pod to generate runtime files.'
-          : mode === 'code' ? 'Each workload exposes health and topology endpoints. Add business logic and dependency integrations in the starter.'
-          : 'Compose and Kubernetes use the shared service image and configured replica counts. Provision external dependencies separately.'}</p></div>
-        <span className="bs-zip-count"><Box size={13}/>{bundle.files.length} files in ZIP</span></div>
-        <div className="bs-coverage-grid">{([['Generated workloads', bundle.workloads, Server], ['External dependencies and clients', bundle.references, Network]] as const).map(([title, items, Icon]) =>
+      <section className="surface bs-coverage"><div className="panel-heading"><div><h2>{t("Workload coverage")}</h2>
+        <p>{!bundle.workloads.length ? t("Add an application service, gateway, worker, container, or pod to generate runtime files.")
+          : mode === 'code' ? t("Each workload exposes health and topology endpoints. Add business logic and dependency integrations in the starter.")
+          : t("Compose and Kubernetes use the shared service image and configured replica counts. Provision external dependencies separately.")}</p></div>
+        <span className="bs-zip-count"><Box size={13}/>{bundle.files.length}{' '}{t("files in ZIP")}</span></div>
+        <div className="bs-coverage-grid">{([[t("Generated workloads"), bundle.workloads, Server], [t("External dependencies and clients"), bundle.references, Network]] as const).map(([title, items, Icon]) =>
           <details key={title}><summary><Icon size={15}/><strong>{title}</strong><span>{items.length}</span><ChevronRight size={13}/></summary>
-            <div>{items.length ? items.map(item => <p key={item.id}><span>{item.name}</span><code>{item.service ?? item.type}</code></p>) : <p>None in this architecture.</p>}</div></details>)}</div>
+            <div>{items.length ? items.map(item => <p key={item.id}><span>{item.name}</span><code>{item.service ?? item.type}</code></p>) : <p>{t("None in this architecture.")}</p>}</div></details>)}</div>
       </section>
     </>}
   </div>

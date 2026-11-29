@@ -173,9 +173,12 @@ export interface Analysis {
 export interface DesignBrief {
   name: string; requirements: string; expected_rps: number; read_share: number; availability_target: number;
   monthly_budget: number; consistency: 'standard' | 'strong' | 'eventual'; protected_ingress: boolean;
+  use_provider?: boolean;
+  language?: 'en' | 'tr';
 }
 export interface Proposal {
-  method: 'rules-based'; template: string; matched_terms: string[]; architecture: Architecture;
+  method: 'rules-based' | 'llm'; template: string; matched_terms: string[]; architecture: Architecture;
+  fallback_reason?: string | null; model?: string | null; retrieved_patterns?: string[];
   workload: Template['workload']; decisions: string[]; alternative: string; assumptions: string[]; risks: string[];
 }
 

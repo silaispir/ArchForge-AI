@@ -14,7 +14,7 @@ SimPy advances a discrete-event model on the backend. The inputs are a validated
 
 ## Single-process run control
 
-An in-memory registry lets a single API process publish and control local simulation jobs through HTTP and WebSockets. The process owns the active run lifecycle. Completed project runs persist their original graph and results for later inspection. A shared worker queue and recovery for interrupted runs are candidates for a multi-user deployment.
+An in-memory registry lets a single API process publish and control workspace simulation jobs through HTTP and WebSockets. The process owns the active run lifecycle. Completed project runs persist their original graph and results for later inspection. A shared worker queue and interrupted-run recovery would extend the deployment across API replicas.
 
 ## Versioned graph saves
 
@@ -22,7 +22,7 @@ A save advances the project revision and stores the submitted graph in one trans
 
 ## Graph-based defensive review and cost estimation
 
-Defensive findings come from modeled properties such as public data stores, authentication boundaries, TLS, and rate limits. Estimated hourly cost is the sum of configured non-client replica costs. Both calculations can run locally without credentials for an external service.
+Defensive findings come from modeled properties such as public data stores, authentication boundaries, TLS, and rate limits. Configured hourly cost sums replica rates. A separate catalog prices common memory profiles, storage, and internet transfer with transparent provider-specific assumptions. Both cost paths run locally.
 
 ## Shared scenario inputs for what-if experiments
 
@@ -31,6 +31,14 @@ The optimizer and comparison flow replay the workload on each graph with the sam
 ## Local requirements planner
 
 Term matching across the starter patterns gives the architect a reproducible starting point. The proposal exposes matched terms, a suggested alternative, and assumptions for sizing and cost. Creating a project from a proposal uses the same validation and persistence path as other projects.
+
+## Optional external connections
+
+The model provider URL and credentials live on the API server. Users approve sending each brief through the planner form. The GitHub App uses user authorization with PKCE, installed repository permissions, a fixed architecture file path, and an explicit review before a repository write. The browser never receives the GitHub user token.
+
+## Explicit accounts mode
+
+The loopback demo and authenticated workspaces keep separate data scopes. An account session has a selected workspace and a membership role. A role or workspace change invalidates stale requests and active stream access. Existing graphs can be migrated individually by exporting and importing JSON through the UI.
 
 ## Downloadable starter bundles
 

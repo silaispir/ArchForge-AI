@@ -18,6 +18,7 @@ const db = join(tmpdir(), `archforge-e2e-${randomUUID()}.sqlite`).replaceAll('\\
 
 export default defineConfig({
   testDir: './tests',
+  outputDir: process.env.ARCHFORGE_AUTH_MODE === 'accounts' ? './test-results/accounts' : './test-results/local',
   workers: 1,
   use: { baseURL: web, trace: 'retain-on-failure' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
@@ -26,7 +27,11 @@ export default defineConfig({
       command: `"${python}" -m uvicorn archforge.app:app --app-dir backend --host 127.0.0.1 --port ${apiPort}`,
       cwd: repository,
       url: `${api}/api/health`,
-      env: { ARCHFORGE_DATABASE_URL: `sqlite:///${db}` },
+      env: {
+        ARCHFORGE_DATABASE_URL: `sqlite:///${db}`,
+        ARCHFORGE_LLM_BASE_URL: '', ARCHFORGE_LLM_MODEL: '', ARCHFORGE_LLM_API_KEY: '',
+        ARCHFORGE_GITHUB_CLIENT_ID: '', ARCHFORGE_GITHUB_CLIENT_SECRET: '', ARCHFORGE_GITHUB_CALLBACK_URL: '',
+      },
     },
     {
       command: `npm run dev -- --port ${webPort} --strictPort`,

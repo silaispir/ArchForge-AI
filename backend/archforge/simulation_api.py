@@ -12,6 +12,7 @@ from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisco
 from pydantic import Field
 from sqlalchemy.exc import SQLAlchemyError
 
+from .accounts import resolve_access, trusted_origin
 from .schema import Architecture, Identifier
 from .simulation import Simulation, SimulationConfig, StrictModel
 from .simulation_history import record_run, verify_project
@@ -32,6 +33,7 @@ class SimulationRequest(StrictModel):
 class Job:
     duration: float
     result: dict
+    workspace_id: str | None
     id: str = field(default_factory=lambda: uuid4().hex)
     status: str = "running"
     error: str | None = None
@@ -49,11 +51,11 @@ class Job:
                 "elapsed_s": elapsed, "result": self.result, "error": self.error}
 
 
-jobs: dict[str, Job] = {}
-
-
 @asynccontextmanager
-async def lifespan(_app):
+async def lifespan(app):
+    jobs = app.state.simulation_jobs = {}
+    if not hasattr(app.state, "auth_mode"):
+        app.state.auth_mode = "local"
     yield
     tasks = []
     for job in list(jobs.values()):
@@ -71,9 +73,13 @@ async def lifespan(_app):
 router = APIRouter(prefix="/api/simulations", tags=["simulation"], lifespan=lifespan)
 
 
-def lookup(job_id):
-    job = jobs.get(job_id)
-    if job is None:
+def job_workspace(request):
+    return request.state.access.workspace_id if request.app.state.auth_mode == "accounts" else None
+
+
+def lookup(request, job_id):
+    job = request.app.state.simulation_jobs.get(job_id)
+    if job is None or job.workspace_id != job_workspace(request):
         raise HTTPException(status_code=404, detail="Simulation job was not found")
     return job
 
@@ -125,8 +131,10 @@ async def drive(job, engine, archive=None):
 
 @router.post("", status_code=202)
 async def create_simulation(request: SimulationRequest, http_request: Request):
+    jobs = http_request.app.state.simulation_jobs
+    workspace_id = job_workspace(http_request)
     if request.project_id is not None:
-        await asyncio.to_thread(verify_project, http_request.app.state.sessions, request.project_id)
+        await asyncio.to_thread(verify_project, http_request.app.state.sessions, request.project_id, workspace_id)
     if sum(job.status not in TERMINAL for job in jobs.values()) >= MAX_ACTIVE:
         raise HTTPException(status_code=429, detail="Four simulation jobs are already active")
     try:
@@ -137,7 +145,7 @@ async def create_simulation(request: SimulationRequest, http_request: Request):
         oldest = next((key for key, value in jobs.items() if value.status in TERMINAL), None)
         if oldest:
             del jobs[oldest]
-    job = Job(engine.config.duration_s, engine.result())
+    job = Job(engine.config.duration_s, engine.result(), workspace_id)
     jobs[job.id] = job
     archive = None
     if request.project_id is not None:
@@ -147,13 +155,13 @@ async def create_simulation(request: SimulationRequest, http_request: Request):
 
 
 @router.get("/{job_id}")
-async def simulation_status(job_id: str):
-    return lookup(job_id).snapshot()
+async def simulation_status(request: Request, job_id: str):
+    return lookup(request, job_id).snapshot()
 
 
 @router.post("/{job_id}/pause")
-async def pause_simulation(job_id: str):
-    job = lookup(job_id)
+async def pause_simulation(request: Request, job_id: str):
+    job = lookup(request, job_id)
     async with job.work_lock:
         if job.status in TERMINAL:
             raise HTTPException(status_code=409, detail=f"Simulation is already {job.status}")
@@ -163,8 +171,8 @@ async def pause_simulation(job_id: str):
 
 
 @router.post("/{job_id}/resume")
-async def resume_simulation(job_id: str):
-    job = lookup(job_id)
+async def resume_simulation(request: Request, job_id: str):
+    job = lookup(request, job_id)
     if job.status in TERMINAL:
         raise HTTPException(status_code=409, detail=f"Simulation is already {job.status}")
     job.status = "running"
@@ -173,8 +181,8 @@ async def resume_simulation(job_id: str):
 
 
 @router.post("/{job_id}/cancel")
-async def cancel_simulation(job_id: str):
-    job = lookup(job_id)
+async def cancel_simulation(request: Request, job_id: str):
+    job = lookup(request, job_id)
     async with job.work_lock:
         if job.status in TERMINAL and job.status != "cancelled":
             raise HTTPException(status_code=409, detail=f"Simulation is already {job.status}")
@@ -185,8 +193,24 @@ async def cancel_simulation(job_id: str):
 
 @router.websocket("/{job_id}/ws")
 async def simulation_stream(socket: WebSocket, job_id: str):
+    if not trusted_origin(socket):
+        await socket.close(code=1008)
+        return
+    job = socket.app.state.simulation_jobs.get(job_id)
+    accounts = socket.app.state.auth_mode == "accounts"
+    async def permitted():
+        if job is None:
+            return False
+        if not accounts:
+            return job.workspace_id is None
+        access = await asyncio.to_thread(resolve_access, socket)
+        return (access is not None and access.workspace_id == job.workspace_id
+                and socket.query_params.get("workspace") == access.workspace_id)
+
+    if accounts and not await permitted():
+        await socket.close(code=1008)
+        return
     await socket.accept()
-    job = jobs.get(job_id)
     if job is None:
         await socket.close(code=1008, reason="Unknown simulation")
         return
@@ -194,6 +218,9 @@ async def simulation_stream(socket: WebSocket, job_id: str):
     disconnect = asyncio.create_task(socket.receive())
     try:
         while True:
+            if accounts and not await permitted():
+                await socket.close(code=1008)
+                return
             changed = job.changed
             snapshot = job.snapshot()
             await socket.send_json(snapshot)
@@ -202,7 +229,8 @@ async def simulation_stream(socket: WebSocket, job_id: str):
                 return
             notified = asyncio.create_task(changed.wait())
             try:
-                ready, _ = await asyncio.wait((disconnect, notified), return_when=asyncio.FIRST_COMPLETED)
+                ready, _ = await asyncio.wait((disconnect, notified), timeout=5 if accounts else None,
+                                              return_when=asyncio.FIRST_COMPLETED)
                 if disconnect in ready:
                     if disconnect.result()["type"] == "websocket.disconnect":
                         return

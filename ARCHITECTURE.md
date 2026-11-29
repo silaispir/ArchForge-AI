@@ -9,7 +9,12 @@ flowchart LR
     API --> Analysis[NetworkX graph analysis]
     API --> Experiments[Bounded what-if experiments]
     Experiments --> Simulation
-    API --> Planner[Local requirements planner]
+    API --> Access[Session and workspace access]
+    Access --> Database
+    API --> Planner[Requirements planner and pattern retrieval]
+    Planner -->|Opt-in| LLM[Configured model endpoint]
+    API -->|Authorized and confirmed| Github[GitHub App endpoints]
+    API --> Catalog[Versioned cloud price snapshot]
     API --> Generator[Starter bundle generator]
     API --> Database[(SQLite or PostgreSQL)]
 ```
@@ -18,14 +23,22 @@ flowchart LR
 
 | Area | Responsibility |
 | --- | --- |
-| Frontend | Architecture editing, scenario setup, run tracking, and result presentation. |
+| Frontend | Architecture editing, scenario setup, run tracking, acceptance workflows, and bilingual result presentation. |
 | API | Pydantic validation, project and revision operations, simulation controls, and WebSocket status delivery. |
 | Simulation | Execute seeded arrivals and service events, model contention and failures, and calculate aggregate and per-component metrics. |
 | Analysis | Inspect graph topology, dependency impact, security configuration, and configured cost using the architecture alone. |
 | Optimization | Use observed resource pressure to propose configuration changes and replay candidate designs under the same workload and seed. |
-| Planning | Match a project brief to starter patterns and return an editable graph with decisions, assumptions, and risks. |
+| Planning | Match a brief to starter patterns and validate a proposed graph. Optionally invoke a configured provider with explicit consent. |
+| Cost catalog | Price per-component VM profiles and replica-hours plus shared object storage and outbound transfer assumptions from pinned source records. |
+| GitHub | Authorize selected App installations, read repository data, and review imports or exports before changes are applied. |
 | Generation | Convert supported application nodes to starter service configuration, source, and local or Kubernetes packaging. |
-| Database | Preserve project metadata, immutable graph revisions, and completed project simulation runs across service restarts. |
+| Database | Preserve account membership, sessions, project metadata, immutable graph revisions, and completed project runs across restarts. |
+
+## Account and workspace isolation
+
+Local mode is for the loopback workspace. Accounts mode authenticates an opaque HttpOnly session token against its stored digest and reads the current membership role. The workspace header pins each API call to the selected workspace. WebSocket connections use the same membership and recheck live sessions. Projects without a workspace association belong to local mode. The accounts migration preserves their existing data.
+
+GitHub user tokens and review previews use a bounded, process-local session store. A review pins the repository, base commit, and validated architecture. Confirmation rechecks access and opens a branch and pull request for the selected repository.
 
 ## Project revisions
 
@@ -48,7 +61,7 @@ Paired experiments evaluate a baseline and alternative graphs with identical wor
 
 ## Requirements and delivery
 
-The rules-based planner ranks the seven starter patterns against terms in a project brief. It adjusts sizing, ingress settings, and supported read-routing or caching assumptions using the form inputs. It returns the graph for review before the user creates a project.
+The rules-based planner ranks the seven starter patterns against terms in a project brief. It adjusts sizing, ingress settings, and supported read-routing or caching assumptions using the form inputs. The optional Chat Completions adapter sends a bounded set of patterns with the approved brief. The API validates returned data against Pydantic and verifies graph reachability before returning it for review. The local planner is the fallback on timeout or invalid output.
 
 The generator renders runnable service starter bundles for FastAPI, TypeScript, Go, and Java. It maps application workloads to per-service configuration, a shared image, Compose services, and Kubernetes Deployments and Services. External graph components appear as references for implementation. The workspace can also export architecture JSON, diagrams, Markdown reports, and printable HTML reports.
 

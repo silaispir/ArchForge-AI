@@ -8,7 +8,7 @@ from sqlalchemy import JSON, DateTime, ForeignKey, Index, String, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .schema import Identifier
-from .storage import Base, Project, iso, now
+from .storage import Base, Project, iso, now, project_scope
 
 
 class SimulationRun(Base):
@@ -25,14 +25,14 @@ class SimulationRun(Base):
     observations: Mapped[dict] = mapped_column(JSON)
 
 
-def require_project(session, project_id):
-    if session.get(Project, project_id) is None:
+def require_project(session, project_id, workspace_id):
+    if session.scalar(select(Project.id).where(Project.id == project_id, project_scope(workspace_id))) is None:
         raise HTTPException(404, "Project not found")
 
 
-def verify_project(sessions, project_id):
+def verify_project(sessions, project_id, workspace_id):
     with sessions() as session:
-        require_project(session, project_id)
+        require_project(session, project_id, workspace_id)
 
 
 def record_run(sessions, project_id, run_id, graph, result):
@@ -54,7 +54,7 @@ def project_runs(request: Request, project_id: Identifier,
                  limit: Annotated[int, Query(ge=1, le=100)] = 25,
                  offset: Annotated[int, Query(ge=0, le=2147483647)] = 0):
     with request.app.state.sessions() as session:
-        require_project(session, project_id)
+        require_project(session, project_id, request.state.access.workspace_id)
         rows = session.execute(select(
             SimulationRun.id, SimulationRun.project_id, SimulationRun.created_at, SimulationRun.architecture_name,
             SimulationRun.config, SimulationRun.summary,
@@ -67,8 +67,9 @@ def project_runs(request: Request, project_id: Identifier,
 @router.get("/{project_id}/runs/{run_id}")
 def project_run(request: Request, project_id: Identifier, run_id: Identifier):
     with request.app.state.sessions() as session:
-        row = session.scalar(select(SimulationRun).where(
+        row = session.scalar(select(SimulationRun).join(Project).where(
             SimulationRun.id == run_id, SimulationRun.project_id == project_id,
+            project_scope(request.state.access.workspace_id),
         ))
         if row is None:
             raise HTTPException(404, "Run not found in this project")

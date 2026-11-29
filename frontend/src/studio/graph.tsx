@@ -1,3 +1,4 @@
+import { useI18n } from '../i18n';
 import { memo, type CSSProperties } from 'react'
 import {
   Activity, ArrowLeftRight, Blocks, Box, Braces, Cable, Cloud, Container, Database,
@@ -34,19 +35,20 @@ export function accent(color: string): CSSProperties {
 }
 
 export const GraphNode = memo(function GraphNode({ data, selected }: NodeProps<FlowNode>) {
+  const { t } = useI18n();
   const { item } = data
   const meta = NODE_CATALOG[item.type]
   const input = data.portrait ? Position.Top : Position.Left
   const output = data.portrait ? Position.Bottom : Position.Right
   return (
     <div className={'sf-node' + (selected ? ' is-selected' : '')} style={accent(meta.color)}>
-      <Handle id="input" type="target" position={input} className="sf-handle" aria-label={'Connect to ' + item.label} />
+      <Handle id="input" type="target" position={input} className="sf-handle" aria-label={t('Connect to {component}', { component: item.label })} />
       <div className="sf-node-body">
         <span className="sf-node-icon"><ComponentIcon type={item.type} size={21} /></span>
-        <div className="sf-node-names"><span className="sf-node-type">{meta.category}</span><strong className={item.label.length > 16 ? 'sf-long-label' : ''} title={item.label}>{item.label}</strong></div>
+        <div className="sf-node-names"><span className="sf-node-type">{t(meta.category)}</span><strong className={item.label.length > 16 ? 'sf-long-label' : ''} title={item.label}>{item.label}</strong></div>
       </div>
-      <div className="sf-node-foot"><span><Layers3 size={10}/>{item.config.replicas}×</span><b>·</b><span>{item.config.latency_ms} ms</span><i title="Configured" /></div>
-      <Handle id="output" type="source" position={output} className="sf-handle" aria-label={'Connect from ' + item.label} />
+      <div className="sf-node-foot"><span><Layers3 size={10}/>{item.config.replicas}×</span><b>·</b><span>{item.config.latency_ms} ms</span><i title={t("Configured")} /></div>
+      <Handle id="output" type="source" position={output} className="sf-handle" aria-label={t('Connect from {component}', { component: item.label })} />
       <Handle id="cross-in" type="target" position={data.portrait ? Position.Left : Position.Top} className="sf-cross-handle" isConnectable={false}/>
       <Handle id="cross-out" type="source" position={data.portrait ? Position.Right : Position.Bottom} className="sf-cross-handle" isConnectable={false}/>
     </div>

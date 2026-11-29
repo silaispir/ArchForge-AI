@@ -1,3 +1,4 @@
+import { useI18n } from './i18n';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   Background, BackgroundVariant, MarkerType, MiniMap, Position, ReactFlow, ReactFlowProvider, SelectionMode,
@@ -47,6 +48,7 @@ function updateSelection(ids: string[], changes: { id: string; selected: boolean
 }
 
 function StudioEditor({ architecture, onChange, onUndo, onRedo, canUndo, canRedo }: StudioProps) {
+  const { t } = useI18n();
   const { fitView, zoomIn, zoomOut, screenToFlowPosition, setCenter, getZoom } = useReactFlow<FlowNode, FlowEdge>()
   const [selection, setSelection] = useState<Selected>(emptySelection)
   const [inspecting, setInspecting] = useState<string | null>(null)
@@ -129,14 +131,14 @@ function StudioEditor({ architecture, onChange, onUndo, onRedo, canUndo, canRedo
   }
   function addNode(type: NodeType, position?: XYPosition) {
     const graph = latest.current
-    if (graph.nodes.length >= 150) { setNotice('This architecture has reached its limit of 150 components.'); return }
+    if (graph.nodes.length >= 150) { setNotice(t("This architecture has reached its limit of 150 components.")); return }
     const midpoint = position ?? centerPosition()
     const logical = architecturePosition({x: midpoint.x - NODE_WIDTH / 2, y: midpoint.y - NODE_HEIGHT / 2}, portrait)
     let point = { x: Math.round(logical.x / 12) * 12, y: Math.round(logical.y / 12) * 12 }
     while (!position && graph.nodes.some(n => Math.abs(n.position.x - point.x) < NODE_WIDTH && Math.abs(n.position.y - point.y) < NODE_HEIGHT)) {
       point = { x: point.x + 24, y: point.y + 84 }
     }
-    const name = NODE_CATALOG[type].name
+    const name = t(NODE_CATALOG[type].name)
     let label = name
     let count = 2
     while (graph.nodes.some(n => n.label === label)) label = name + ' ' + count++
@@ -164,8 +166,8 @@ function StudioEditor({ architecture, onChange, onUndo, onRedo, canUndo, canRedo
   function connect({ source, target }: Pick<Connection, 'source' | 'target'>) {
     const graph = latest.current
     if (!source || !target) return
-    if (graph.edges.length >= 600) { setNotice('This architecture has reached its limit of 600 connections.'); return }
-    if (graph.edges.some(e => e.source === source && e.target === target)) { setNotice('These components already have a connection.'); return }
+    if (graph.edges.length >= 600) { setNotice(t("This architecture has reached its limit of 600 connections.")); return }
+    if (graph.edges.some(e => e.source === source && e.target === target)) { setNotice(t("These components already have a connection.")); return }
     const edge: ArchEdge = { id: crypto.randomUUID(), source, target, config: { ...DEFAULT_EDGE_CONFIG, mode: source === target ? 'feedback' : DEFAULT_EDGE_CONFIG.mode } }
     commit({ ...graph, edges: [...graph.edges, edge] })
     setSelection({ nodes: [], edges: [edge.id] }); inspect(edge.id)
@@ -191,7 +193,7 @@ function StudioEditor({ architecture, onChange, onUndo, onRedo, canUndo, canRedo
     if (!data?.nodes.length) return
     const graph = latest.current
     if (graph.nodes.length + data.nodes.length > 150 || graph.edges.length + data.edges.length > 600) {
-      setNotice('This selection exceeds the architecture limit.'); return
+      setNotice(t("This selection exceeds the architecture limit.")); return
     }
     const ids = new globalThis.Map(data.nodes.map(n => [n.id, crypto.randomUUID()]))
     const dx = point ? point.x - Math.min(...data.nodes.map(n => n.position.x)) : 30
@@ -234,7 +236,7 @@ function StudioEditor({ architecture, onChange, onUndo, onRedo, canUndo, canRedo
       if (mod) {
         if (key === 'z') { e.preventDefault(); if (e.shiftKey) onRedo(); else onUndo() }
         else if (key === 'y') { e.preventDefault(); onRedo() }
-        else if (key === 'c' && selection.nodes.length) { e.preventDefault(); copy(); setNotice('Selection copied') }
+        else if (key === 'c' && selection.nodes.length) { e.preventDefault(); copy(); setNotice(t("Selection copied")) }
         else if (key === 'v' && clip.current) { e.preventDefault(); paste() }
         else if (key === 'd' && selection.nodes.length) { e.preventDefault(); paste(copy()) }
         else if (key === 'a') { e.preventDefault(); setSelection({ nodes: architecture.nodes.map(n => n.id), edges: [] }) }
@@ -251,21 +253,21 @@ function StudioEditor({ architecture, onChange, onUndo, onRedo, canUndo, canRedo
     return () => window.removeEventListener('keydown', keydown)
   })
 
-  return <section ref={section} className={'sf-studio' + (expanded ? ' sf-expanded' : '')} aria-label="Architecture Studio">
+  return <section ref={section} className={'sf-studio' + (expanded ? ' sf-expanded' : '')} aria-label={t("Architecture Studio")}>
     <header className="sf-header">
-      <div className="sf-heading"><span className="sf-heading-icon"><Share2 size={16}/></span><h2>Architecture canvas</h2></div>
+      <div className="sf-heading"><span className="sf-heading-icon"><Share2 size={16}/></span><h2>{t("Architecture canvas")}</h2></div>
       <div className="sf-header-tools">
-        <button className="sf-layout-button" onClick={autoLayout} disabled={!nodes.length} title="Auto layout"><LayoutDashboard size={14}/><span>Auto layout</span></button>
+        <button className="sf-layout-button" onClick={autoLayout} disabled={!nodes.length} title={t("Auto layout")}><LayoutDashboard size={14}/><span>{t("Auto layout")}</span></button>
         <span className="sf-divider"/>
-        <IconButton label="Undo (Ctrl/⌘ Z)" onClick={onUndo} disabled={!canUndo}><Undo2 size={15}/></IconButton>
-        <IconButton label="Redo (Ctrl/⌘ Shift Z)" onClick={onRedo} disabled={!canRedo}><Redo2 size={15}/></IconButton>
+        <IconButton label={t("Undo (Ctrl/⌘ Z)")} onClick={onUndo} disabled={!canUndo}><Undo2 size={15}/></IconButton>
+        <IconButton label={t("Redo (Ctrl/⌘ Shift Z)")} onClick={onRedo} disabled={!canRedo}><Redo2 size={15}/></IconButton>
         <span className="sf-divider"/>
-        <IconButton label={panelOpen ? 'Hide side panel' : 'Show component library'} active={panelOpen} onClick={() => { setPanelOpen(o => !o); if (!panelOpen) setInspecting(null) }}>{panelOpen ? <PanelRightClose size={15}/> : <PanelRightOpen size={15}/>}</IconButton>
-        <IconButton label={expanded ? 'Exit fullscreen' : 'Fullscreen canvas'} onClick={() => { setExpanded(s => !s); section.current?.focus() }}>{expanded ? <Minimize size={15}/> : <Maximize size={15}/>}</IconButton>
+        <IconButton label={panelOpen ? t("Hide side panel") : t("Show component library")} active={panelOpen} onClick={() => { setPanelOpen(o => !o); if (!panelOpen) setInspecting(null) }}>{panelOpen ? <PanelRightClose size={15}/> : <PanelRightOpen size={15}/>}</IconButton>
+        <IconButton label={expanded ? t("Exit fullscreen") : t("Fullscreen canvas")} onClick={() => { setExpanded(s => !s); section.current?.focus() }}>{expanded ? <Minimize size={15}/> : <Maximize size={15}/>}</IconButton>
       </div>
     </header>
     <div className={'sf-body' + (panelOpen ? ' sf-has-panel' : '')}>
-      <div ref={canvas} className={'sf-canvas sf-tool-' + tool} tabIndex={0} aria-label="Topology editor"
+      <div ref={canvas} className={'sf-canvas sf-tool-' + tool} tabIndex={0} aria-label={t("Topology editor")}
         onDragOver={e => { if (e.dataTransfer.types.includes(dragMime)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
         onDrop={e => { const type = e.dataTransfer.getData(dragMime) as NodeType; if (Object.hasOwn(NODE_CATALOG, type)) { e.preventDefault(); addNode(type, screenToFlowPosition({ x: e.clientX, y: e.clientY })) } }}>
         <ReactFlow<FlowNode, FlowEdge> nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
@@ -281,32 +283,32 @@ function StudioEditor({ architecture, onChange, onUndo, onRedo, canUndo, canRedo
           panOnDrag={tool === 'pan' ? true : [1,2]} selectionOnDrag={tool === 'select'} nodesDraggable={tool === 'select'} nodesConnectable={tool !== 'pan'}
           panActivationKeyCode="Space" zoomOnDoubleClick={false} proOptions={{ hideAttribution: true }} colorMode="dark">
           <Background variant={BackgroundVariant.Dots} gap={18} size={1.15} color="var(--sf-grid, #33415a)" />
-          {showMap && nodes.length > 0 && <MiniMap position="bottom-right" pannable zoomable nodeColor={n => NODE_CATALOG[(n as FlowNode).data.item.type].color} nodeBorderRadius={3} maskColor="rgba(9,15,27,.62)" ariaLabel="Architecture minimap" />}
+          {showMap && nodes.length > 0 && <MiniMap position="bottom-right" pannable zoomable nodeColor={n => NODE_CATALOG[(n as FlowNode).data.item.type].color} nodeBorderRadius={3} maskColor="rgba(9,15,27,.62)" ariaLabel={t("Architecture minimap")} />}
         </ReactFlow>
-        <div className="sf-tools-float sf-toolbox" aria-label="Canvas tools">
-          <IconButton label="Select (V)" active={tool === 'select'} onClick={() => pickTool('select')}><MousePointer2 size={16}/></IconButton>
-          <IconButton label="Pan (H)" active={tool === 'pan'} onClick={() => pickTool('pan')}><Hand size={16}/></IconButton>
-          <IconButton label="Connect components (C)" active={tool === 'connect'} onClick={() => pickTool('connect')}><Link2 size={16}/></IconButton>
-          <span className="sf-divider"/><IconButton label="Add component" onClick={() => { setPanelOpen(true); setInspecting(null) }}><Plus size={17}/></IconButton>
+        <div className="sf-tools-float sf-toolbox" aria-label={t("Canvas tools")}>
+          <IconButton label={t("Select (V)")} active={tool === 'select'} onClick={() => pickTool('select')}><MousePointer2 size={16}/></IconButton>
+          <IconButton label={t("Pan (H)")} active={tool === 'pan'} onClick={() => pickTool('pan')}><Hand size={16}/></IconButton>
+          <IconButton label={t("Connect components (C)")} active={tool === 'connect'} onClick={() => pickTool('connect')}><Link2 size={16}/></IconButton>
+          <span className="sf-divider"/><IconButton label={t("Add component")} onClick={() => { setPanelOpen(true); setInspecting(null) }}><Plus size={17}/></IconButton>
         </div>
-        {(notice || tool === 'connect') && <div className="sf-notice" role="status">{notice || (connectFrom ? 'Choose a destination component' : 'Choose a source component')}</div>}
-        {!nodes.length && <div className="sf-empty-canvas"><span><Boxes size={28}/></span><h3>Add your first component</h3><p>Drag a component onto the canvas to begin.</p><button onClick={() => { setPanelOpen(true); setInspecting(null) }}>Open component library <ArrowUpRight size={14}/></button></div>}
-        <div className="sf-tools-float sf-zoom" aria-label="Zoom controls">
-          <IconButton label="Zoom out" onClick={() => { void zoomOut({ duration: 170 }) }}><Minus size={15}/></IconButton><button className="sf-zoom-value" onClick={fit} title="Fit canvas">{zoom}%</button>
-          <IconButton label="Zoom in" onClick={() => { void zoomIn({ duration: 170 }) }}><Plus size={15}/></IconButton><span className="sf-divider"/>
-          <IconButton label="Fit canvas (F)" onClick={fit}><Focus size={15}/></IconButton>
-          <IconButton label="Toggle minimap" active={showMap} onClick={() => setShowMap(v => !v)}><Map size={14}/></IconButton>
+        {(notice || tool === 'connect') && <div className="sf-notice" role="status">{notice || (connectFrom ? t("Choose a destination component") : t("Choose a source component"))}</div>}
+        {!nodes.length && <div className="sf-empty-canvas"><span><Boxes size={28}/></span><h3>{t("Add your first component")}</h3><p>{t("Drag a component onto the canvas to begin.")}</p><button onClick={() => { setPanelOpen(true); setInspecting(null) }}>{t("Open component library")}{' '}<ArrowUpRight size={14}/></button></div>}
+        <div className="sf-tools-float sf-zoom" aria-label={t("Zoom controls")}>
+          <IconButton label={t("Zoom out")} onClick={() => { void zoomOut({ duration: 170 }) }}><Minus size={15}/></IconButton><button className="sf-zoom-value" onClick={fit} title={t("Fit canvas")}>{zoom}%</button>
+          <IconButton label={t("Zoom in")} onClick={() => { void zoomIn({ duration: 170 }) }}><Plus size={15}/></IconButton><span className="sf-divider"/>
+          <IconButton label={t("Fit canvas (F)")} onClick={fit}><Focus size={15}/></IconButton>
+          <IconButton label={t("Toggle minimap")} active={showMap} onClick={() => setShowMap(v => !v)}><Map size={14}/></IconButton>
         </div>
-        {help && <div className="sf-shortcuts"><div><h3>Keyboard shortcuts</h3><IconButton label="Close keyboard shortcuts" onClick={() => setHelp(false)}><X size={14}/></IconButton></div>
-          {shortcutRows.map(([label,key]) => <p key={label}><span>{label}</span><kbd>{key}</kbd></p>)}</div>}
-        {menu && <div className="sf-context" role="menu" aria-label="Canvas context menu" style={{ left: menu.x, top: menu.y }} onPointerDown={e => e.stopPropagation()}>
+        {help && <div className="sf-shortcuts"><div><h3>{t("Keyboard shortcuts")}</h3><IconButton label={t("Close keyboard shortcuts")} onClick={() => setHelp(false)}><X size={14}/></IconButton></div>
+          {shortcutRows.map(([label,key]) => <p key={label}><span>{t(label)}</span><kbd>{key}</kbd></p>)}</div>}
+        {menu && <div className="sf-context" role="menu" aria-label={t("Canvas context menu")} style={{ left: menu.x, top: menu.y }} onPointerDown={e => e.stopPropagation()}>
           {menu.selection.nodes.length || menu.selection.edges.length ? <>
-            <button role="menuitem" onClick={() => { inspect(menu.selection.nodes[0] ?? menu.selection.edges[0]); setMenu(null) }}><Layers3 size={14}/>Inspect</button>
-            {menu.selection.nodes.length > 0 && <><button role="menuitem" onClick={() => copy(menu.selection)}><Copy size={14}/>Copy selection</button><button role="menuitem" onClick={() => paste(copy(menu.selection))}><Boxes size={14}/>Duplicate</button></>}
-            <button className="sf-destructive" role="menuitem" onClick={() => remove(menu.selection)}><Trash2 size={14}/>Delete selection</button>
-          </> : <><button role="menuitem" onClick={() => { setPanelOpen(true); setInspecting(null); setMenu(null) }}><Plus size={14}/>Add component</button>
-            <button role="menuitem" disabled={!clip.current} onClick={() => paste(clip.current, menu.position)}><ClipboardPaste size={14}/>Paste here</button>
-            <button role="menuitem" onClick={autoLayout}><LayoutDashboard size={14}/>Auto layout</button><button role="menuitem" onClick={() => { fit(); setMenu(null) }}><Focus size={14}/>Fit canvas</button></>}
+            <button role="menuitem" onClick={() => { inspect(menu.selection.nodes[0] ?? menu.selection.edges[0]); setMenu(null) }}><Layers3 size={14}/>{t("Inspect")}</button>
+            {menu.selection.nodes.length > 0 && <><button role="menuitem" onClick={() => copy(menu.selection)}><Copy size={14}/>{t("Copy selection")}</button><button role="menuitem" onClick={() => paste(copy(menu.selection))}><Boxes size={14}/>{t("Duplicate")}</button></>}
+            <button className="sf-destructive" role="menuitem" onClick={() => remove(menu.selection)}><Trash2 size={14}/>{t("Delete selection")}</button>
+          </> : <><button role="menuitem" onClick={() => { setPanelOpen(true); setInspecting(null); setMenu(null) }}><Plus size={14}/>{t("Add component")}</button>
+            <button role="menuitem" disabled={!clip.current} onClick={() => paste(clip.current, menu.position)}><ClipboardPaste size={14}/>{t("Paste here")}</button>
+            <button role="menuitem" onClick={autoLayout}><LayoutDashboard size={14}/>{t("Auto layout")}</button><button role="menuitem" onClick={() => { fit(); setMenu(null) }}><Focus size={14}/>{t("Fit canvas")}</button></>}
         </div>}
       </div>
       {panelOpen && (selectedNode || selectedEdge ? <Inspector node={selectedNode} edge={selectedEdge} architecture={architecture}
@@ -316,8 +318,8 @@ function StudioEditor({ architecture, onChange, onUndo, onRedo, canUndo, canRedo
         onDelete={() => remove({ nodes: selectedNode ? [selectedNode.id] : [], edges: selectedEdge ? [selectedEdge.id] : [] })}/>
         : <Library onAdd={addNode} onClose={() => setPanelOpen(false)}/>)}
     </div>
-    <footer className="sf-footer"><div aria-label="Connection styles"><span><i className="sf-legend-line"/>Dependency / route</span><span className="sf-footer-rule"/><span><i className="sf-legend-line sf-legend-dashed"/>Async / feedback</span></div>
-      <button onClick={() => setHelp(v => !v)} aria-expanded={help}><Keyboard size={13}/><span>Shortcuts</span><ChevronDown size={11}/></button></footer>
+    <footer className="sf-footer"><div aria-label={t("Connection styles")}><span><i className="sf-legend-line"/>{t("Dependency / route")}</span><span className="sf-footer-rule"/><span><i className="sf-legend-line sf-legend-dashed"/>{t("Async / feedback")}</span></div>
+      <button onClick={() => setHelp(v => !v)} aria-expanded={help}><Keyboard size={13}/><span>{t("Shortcuts")}</span><ChevronDown size={11}/></button></footer>
   </section>
 }
 

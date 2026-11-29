@@ -1,19 +1,21 @@
 # ArchForge AI
 
-Architecture modeling, distributed-system simulation, and capacity experiments in a local engineering workspace. Draw a topology, configure service capacity, run a seeded workload, and compare alternatives using the same input stream.
+[English quick start](docs/README.en.md)
 
-## Run locally
+ArchForge AI, yazılım mimarilerini çizmek, tekrarlanabilir iş yükleriyle simüle etmek ve tasarım kararlarını ölçerek karşılaştırmak için bir mühendislik çalışma alanıdır. Arayüz dilini üst çubuktan veya **Ayarlar → Dil** bölümünden Türkçe ve İngilizce arasında değiştirebilirsin.
 
-Use Python 3.12+ and Node.js 22.13+. Start the API from the repository root.
+## Hızlı başlangıç
+
+Python 3.12+ ve Node.js 22.13+ gerekir. İlk terminalde, repo kökünden API’yi çalıştır:
 
 ```powershell
 python -m venv .venv
 .venv/Scripts/python.exe -m pip install -r backend/requirements-dev.txt
 .venv/Scripts/python.exe -m alembic -c backend/alembic.ini upgrade head
-.venv/Scripts/python.exe -m uvicorn archforge.app:app --app-dir backend --host 127.0.0.1 --port 8010
+.venv/Scripts/python.exe -m uvicorn archforge.app:app --app-dir backend --host 127.0.0.1 --port 8010 --no-access-log
 ```
 
-Start the frontend in a second terminal.
+İkinci terminalde arayüzü çalıştır:
 
 ```powershell
 cd frontend
@@ -21,33 +23,59 @@ npm ci
 npm run dev
 ```
 
-Open [the workspace](http://127.0.0.1:5173/studio), [the landing page](http://127.0.0.1:5173/), or [the API reference](http://127.0.0.1:8010/api/docs). If port 5173 is occupied, run `npm run dev -- --port 5186 --strictPort`. On macOS or Linux, replace `.venv/Scripts/python.exe` with `.venv/bin/python`. Local development defaults to SQLite at `.archforge/workspace.db`.
+[Stüdyo](http://127.0.0.1:5173/studio) · [Ana sayfa](http://127.0.0.1:5173/) · [API belgeleri](http://127.0.0.1:5173/api/docs)
+
+5173 doluysa `npm run dev -- --port 5186 --strictPort` çalıştır. macOS ve Linux’ta Python yolu `.venv/bin/python` olur. Geliştirme verileri varsayılan olarak `.archforge/workspace.db` içindeki SQLite veritabanına yazılır.
 
 ### Docker Compose
 
-Copy `.env.example` to `.env`, set `ARCHFORGE_POSTGRES_PASSWORD`, and run `docker compose up --build`. Compose starts PostgreSQL, applies migrations, and serves the frontend and API on loopback. Set `ARCHFORGE_WEB_PORT` or `ARCHFORGE_API_PORT` for port conflicts. PostgreSQL is available inside the Compose network. This local workspace has no authentication.
+`.env.example` dosyasını `.env` olarak kopyala, `ARCHFORGE_POSTGRES_PASSWORD` değerini belirle ve `docker compose up --build` çalıştır. Compose PostgreSQL’i açar, Alembic geçişlerini uygular ve arayüz ile API’yi yalnızca loopback üzerinde sunar. Portları `ARCHFORGE_WEB_PORT` ve `ARCHFORGE_API_PORT` ile değiştirebilirsin.
 
-## Workflows
+## Hesaplar ve ekip alanları
 
-- **Architecture Studio** supports 21 component types, typed links, a configuration inspector, layout, undo/redo, graph selection, auto-save, revision restore, and JSON, SVG, and PNG exports. Seven templates include seeded workloads.
-- **Traffic Simulation** runs Poisson, burst, or custom arrivals in SimPy. The model includes bounded queues, replicas, cache hit assumptions, load balancing, timeouts, and retries. Run progress arrives over WebSocket. Completed runs linked to a project retain their inputs and results across restarts.
-- **Chaos Lab** models temporary component outages, increased latency, packet loss, and reduced capacity. Its timeline and interval metrics show the degradation and observed recovery.
-- **Performance Analyzer and Comparison** rerun the same workload for candidate configurations, report trade-offs, and identify Pareto-efficient alternatives. Save an alternative as its own project.
-- **AI Architect, Security, Cost, and Documentation** offer a rules-based planner, static configuration checks, configurable cost estimates, and Markdown or printable HTML reports.
-- **Code and Infrastructure Studio** export deterministic FastAPI, Node TypeScript, Go, and Java starters with health and topology endpoints, tests, Docker Compose, and Kubernetes manifests for generated workloads.
+Varsayılan `local` modu hesap istemeden demo alanını açar. Ekip alanları için `.env` dosyasında `ARCHFORGE_AUTH_MODE=accounts` ayarla. Loopback üzerinde HTTP kullanıyorsan `ARCHFORGE_COOKIE_SECURE=0` ekle. HTTPS kurulumunda güvenli çerezi etkin bırak ve `ARCHFORGE_PUBLIC_ORIGIN` değerini tarayıcıdan kullanılan protokol, alan adı ve varsa portla eşleştir.
 
-## Reproduce the Commerce experiment
+Yerel Uvicorn komutuna `--env-file .env` ekle. Compose değişkenleri `.env` dosyasından alır. Hesap oluşturduktan sonra **Ayarlar** ekranında bir çalışma alanı oluşturabilir, alanlar arasında geçiş yapabilir ve kayıtlı bir kullanıcıyı kullanıcı adıyla ekleyebilirsin.
 
-Open the **Commerce Platform** project and select **Performance Analyzer**. Use 175 req/s, 20 simulated seconds, and seed 42. The benchmark recorded these results under the same workload.
+| Rol | Yetki |
+| --- | --- |
+| Sahip | Projeleri ve üyelikleri yönetir |
+| Üye | Projeleri düzenler ve yeni koşular başlatır |
+| Görüntüleyici | Projeleri ve kayıtlı koşuları okur ve salt okunur çıktıları alır |
 
-| Configuration | Successful req/s | P95 latency | Modelled USD/h |
+Yerel demo kayıtları ve hesaplı çalışma alanları ayrı tutulur. Taşımak istediğin projeyi yerel modda JSON olarak dışa aktar, hesaplı moda geç ve hedef alanda içe aktar.
+
+## LLM ve GitHub
+
+- **Yapay Zekâ Mimarı** varsayılan olarak yerel desen kitaplığını kullanır. Sunucuda OpenAI uyumlu `ARCHFORGE_LLM_BASE_URL` ve `ARCHFORGE_LLM_MODEL` ayarlanınca sağlayıcı seçeneği açılır. Gerekiyorsa `ARCHFORGE_LLM_API_KEY` ekle. Model çağrısı formda her öneri için seçilir. Çıktı şema ve graf kurallarından geçer. Sağlayıcı başarısız olursa ekranda gerekçesi belirtilen yerel öneri üretilir.
+- **GitHub entegrasyonu** hesaplı modda bir GitHub App bağlantısı kullanır. Seçilen repoları ve commit geçmişini gösterir, `archforge/architecture.json` dosyasını içe aktarabilir ve etkin projeyle eşitleyebilir. Dal ve pull request oluşturulmadan önce kullanıcı dışa aktarma önizlemesini onaylar.
+
+[Sağlayıcı ve GitHub App kurulum adımları](docs/integrations.md)
+
+## Bulut maliyetleri
+
+**Bulut Maliyet Analizi** ekranı AWS `us-east-1`, Microsoft Azure `eastus` ve Google Cloud `us-east4` için 30 Kasım 2026 tarihli USD katalog verilerini karşılaştırır. İşlem profillerini bileşen bazında seçebilir, replika sayısını, çalışma saatlerini, nesne depolamayı ve internet çıkışını hesaba katabilirsin. Her fiyat kaydı SKU, birim ve kaynak içerir. Fiyatlar sürümlü bir anlık görüntüdür. İndirim, vergi ve yönetilen servis ek ücretleri model dışında kalır. [Katalog ve birincil kaynak bağlantıları](backend/archforge/data/cloud-us-2026-11-30.json)
+
+## Simülasyon ve çıktı
+
+- **Mimari Stüdyo** 21 bileşen türü, bağlantı ayarları, otomatik yerleşim, kayıtlı sürümler ve yedi tekrarlanabilir şablon sunar.
+- **Trafik Simülasyonu** Poisson, ani artış ve özel iş yüklerini SimPy ile çalıştırır. WebSocket üzerinden ilerlemeyi gösterir ve tamamlanan proje koşularını saklar.
+- **Kaos Laboratuvarı** yerel modelde kesinti, gecikme artışı, paket kaybı ve kapasite kaybı uygular.
+- **Performans Analizi** ve **Mimari Karşılaştırma** aynı iş yükünde kapasite seçeneklerini ölçer. Dokümantasyon Merkezi grafı, bulguları ve eşleşen koşuları Markdown veya yazdırılabilir HTML olarak çıkarır.
+- **Kod ve Altyapı Stüdyoları** FastAPI, Node TypeScript, Go ve Java başlangıç projelerini sağlık uçları, testler, Compose ve Kubernetes manifestleriyle paketler.
+
+### Tekrarlanabilir Commerce deneyi
+
+**Commerce Platform → Performans Analizi** ekranında 20 saniye, 175 istek/sn ve tohum 42 kullan.
+
+| Yapılandırma | Başarılı istek/sn | P95 | Modellenen USD/sa |
 | --- | ---: | ---: | ---: |
-| Reference topology | 115.45 | 525.71 ms | 0.85 |
-| One additional PostgreSQL replica | 171.20 | 87.11 ms | 1.09 |
+| Başlangıç | 115,45 | 525,71 ms | 0,85 |
+| Bir ek PostgreSQL replikası | 171,20 | 87,11 ms | 1,09 |
 
-These are model observations. The additional PostgreSQL replica represents another capacity pool. The simulator abstracts database write placement, replication lag, and failover consistency. See [the benchmark environment and commands](docs/benchmark.md) and [the model and persistence design](ARCHITECTURE.md).
+Simülasyon, ek replikayı bir kapasite havuzu olarak modeller. Yazma yönlendirmesi, replikasyon gecikmesi ve failover tutarlılığı soyutlanır. [Ölçüm koşulları ve benchmark](docs/benchmark.md)
 
-## Verify
+## Testler
 
 ```powershell
 $env:PYTHONPATH = 'backend'
@@ -57,8 +85,11 @@ cd frontend
 npm run build
 npx playwright install chromium
 npm run test:e2e
+$env:ARCHFORGE_AUTH_MODE = 'accounts'
+$env:ARCHFORGE_COOKIE_SECURE = '0'
+npm run test:e2e -- tests/accounts.spec.ts
 ```
 
-The browser tests start their own frontend and API with a fresh SQLite database. Generated Go and Java runtime checks require the corresponding toolchains in `PATH`.
+Playwright ayrı bir veritabanıyla kendi sunucularını açar. Go ve Java starter testleri ilgili araç zinciri `PATH` üzerinde bulunuyorsa çalışır. Sağlayıcı ve GitHub senaryoları test sunucuları ve kontrollü üst servis yanıtlarıyla doğrulanır.
 
-Implementation scope and pending work are tracked in [ROADMAP.md](ROADMAP.md). Engineering choices are recorded in [DECISIONS.md](DECISIONS.md).
+[Mimari](ARCHITECTURE.md) · [Teknik kararlar](DECISIONS.md) · [Yol haritası](ROADMAP.md)
