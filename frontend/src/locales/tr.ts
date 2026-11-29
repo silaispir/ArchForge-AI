@@ -1,4 +1,5 @@
 export const turkish: Record<string, string> = {
+  "Hosted simulations return the complete result after execution and save it to project history.": "Barındırılan simülasyonlar hesaplama tamamlanınca sonuçları döndürür ve proje geçmişine kaydeder.",
   "Multi-select": "Çoklu seçim",
   "Shift + click": "Shift + tıkla",
   "req/s": "istek/sn",

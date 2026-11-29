@@ -105,6 +105,7 @@ export function SimulationPanel({ architecture, projectId, run, config, setConfi
     queryKey: ['simulationHistory', projectId, run.state?.job.status === 'completed' ? run.state.job.id : null],
     queryFn: () => api.runs(projectId),
   });
+  const capabilities = useQuery({ queryKey: ['runtime-health'], queryFn: api.health, staleTime: Infinity });
   const records = history.data?.filter(record => Boolean(record.config.failures.length) === chaos) ?? [];
   const candidates = architecture.nodes.filter(node => node.type !== 'client');
   const currentJob = run.state && Boolean(run.state.config.failures.length) === chaos ? run.state : null;
@@ -177,6 +178,7 @@ export function SimulationPanel({ architecture, projectId, run, config, setConfi
       </fieldset>
       {profileError && <p role="alert" className="error-text">{profileError}</p>}
       {run.error && <p role="alert" className="error-text">{t(run.error)}</p>}
+      {capabilities.data?.simulation_mode === 'request' && <p className="form-note">{t('Hosted simulations return the complete result after execution and save it to project history.')}</p>}
       <p className="form-note">{readOnly ? t('Read-only access') : run.running && !currentJob ? t("Another experiment is running for this project.") :
         chaos ? t("Failures run inside the local model. Recovery begins when the failure window ends.") : t("Runs use the graph snapshot and random seed present at launch.")}</p>
       {records.length > 0 && <label className="history-select">{t("Saved runs")}<select value={records.some(record => record.id === currentJob?.job.id) ? currentJob!.job.id : ''}

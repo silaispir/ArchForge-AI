@@ -46,6 +46,7 @@ export const api = {
   analyze: (graph: Architecture) => request<Analysis>('/architecture/analyze', 'POST', graph),
   propose: (brief: DesignBrief) => request<Proposal>('/architect/propose', 'POST', brief),
   provider: () => request<{ configured: boolean; model: string | null; host: string | null }>('/architect/provider'),
+  health: () => request<{ status: string; simulation_mode?: 'request' | 'live' }>('/health'),
   pricingCatalog: () => request<PricingCatalog>('/pricing/catalog'),
   price: (architecture: Architecture, hours: number, storage_gib: number, egress_gib: number, profiles: Record<string, 'small' | 'medium'>) =>
     request<PricingComparison>('/pricing/compare', 'POST', { architecture, hours, storage_gib, egress_gib, profiles }),

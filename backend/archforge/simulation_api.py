@@ -2,25 +2,33 @@
 
 import asyncio
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from functools import partial
+from threading import BoundedSemaphore
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import Field
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 
 from .accounts import resolve_access, trusted_origin
 from .schema import Architecture, Identifier
 from .simulation import Simulation, SimulationConfig, StrictModel
-from .simulation_history import record_run, verify_project
+from .simulation_history import SimulationRun, record_run, verify_project
+from .storage import Project, project_scope
 
 log = logging.getLogger(__name__)
 TERMINAL = {"completed", "cancelled", "failed"}
 MAX_ACTIVE = 4
 MAX_RETAINED = 32
+FUNCTION_ARRIVALS = 20_000
+FUNCTION_ATTEMPTS = 150_000
+FUNCTION_SECONDS = 30
+function_slots = BoundedSemaphore(2)
 
 
 class SimulationRequest(StrictModel):
@@ -77,11 +85,53 @@ def job_workspace(request):
     return request.state.access.workspace_id if request.app.state.auth_mode == "accounts" else None
 
 
-def lookup(request, job_id):
+def archived_job(request, job_id):
+    workspace_id = job_workspace(request)
+    with request.app.state.sessions() as db:
+        row = db.execute(select(SimulationRun.config, SimulationRun.summary, SimulationRun.observations)
+                         .join(Project).where(SimulationRun.id == job_id, project_scope(workspace_id))).one_or_none()
+    if row is None:
+        raise HTTPException(404, "Simulation job was not found")
+    result = {**row.observations, "config": row.config, "summary": row.summary}
+    return Job(row.config["duration_s"], result, workspace_id, id=job_id, status="completed")
+
+
+async def lookup(request, job_id):
+    if os.getenv("ARCHFORGE_SERVERLESS") == "1":
+        return await asyncio.to_thread(archived_job, request, job_id)
     job = request.app.state.simulation_jobs.get(job_id)
     if job is None or job.workspace_id != job_workspace(request):
         raise HTTPException(status_code=404, detail="Simulation job was not found")
     return job
+
+
+def run_inline(request, sessions, workspace_id):
+    expected = sum((end - start) * rate for start, end, rate in request.config.segments())
+    if expected > FUNCTION_ARRIVALS:
+        raise HTTPException(422, f"Hosted simulations support up to {FUNCTION_ARRIVALS} expected arrivals.")
+    if not function_slots.acquire(blocking=False):
+        raise HTTPException(429, "Two hosted simulations are already running.", headers={"Retry-After": "5"})
+    try:
+        deadline = time.monotonic() + FUNCTION_SECONDS
+        engine = Simulation(request.architecture, request.config)
+        while engine.env.now < engine.config.duration_s:
+            engine.advance(max_events=512)
+            if engine.work > FUNCTION_ATTEMPTS:
+                raise HTTPException(422, f"Hosted simulation exceeded {FUNCTION_ATTEMPTS} service attempts.")
+            if time.monotonic() >= deadline:
+                raise HTTPException(422, "Hosted simulation exceeded its time budget. Reduce the workload.")
+        result = engine.result()
+        job = Job(engine.config.duration_s, result, workspace_id, status="completed")
+        if request.project_id is not None:
+            record_run(sessions, request.project_id, job.id, request.architecture, result)
+        return job.snapshot()
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except SQLAlchemyError as exc:
+        log.exception("Could not archive hosted simulation")
+        raise HTTPException(503, "The run finished, but its project history could not be saved.") from exc
+    finally:
+        function_slots.release()
 
 
 def work_slice(engine, target_time):
@@ -131,10 +181,12 @@ async def drive(job, engine, archive=None):
 
 @router.post("", status_code=202)
 async def create_simulation(request: SimulationRequest, http_request: Request):
-    jobs = http_request.app.state.simulation_jobs
     workspace_id = job_workspace(http_request)
     if request.project_id is not None:
         await asyncio.to_thread(verify_project, http_request.app.state.sessions, request.project_id, workspace_id)
+    if os.getenv("ARCHFORGE_SERVERLESS") == "1":
+        return await asyncio.to_thread(run_inline, request, http_request.app.state.sessions, workspace_id)
+    jobs = http_request.app.state.simulation_jobs
     if sum(job.status not in TERMINAL for job in jobs.values()) >= MAX_ACTIVE:
         raise HTTPException(status_code=429, detail="Four simulation jobs are already active")
     try:
@@ -156,12 +208,12 @@ async def create_simulation(request: SimulationRequest, http_request: Request):
 
 @router.get("/{job_id}")
 async def simulation_status(request: Request, job_id: str):
-    return lookup(request, job_id).snapshot()
+    return (await lookup(request, job_id)).snapshot()
 
 
 @router.post("/{job_id}/pause")
 async def pause_simulation(request: Request, job_id: str):
-    job = lookup(request, job_id)
+    job = await lookup(request, job_id)
     async with job.work_lock:
         if job.status in TERMINAL:
             raise HTTPException(status_code=409, detail=f"Simulation is already {job.status}")
@@ -172,7 +224,7 @@ async def pause_simulation(request: Request, job_id: str):
 
 @router.post("/{job_id}/resume")
 async def resume_simulation(request: Request, job_id: str):
-    job = lookup(request, job_id)
+    job = await lookup(request, job_id)
     if job.status in TERMINAL:
         raise HTTPException(status_code=409, detail=f"Simulation is already {job.status}")
     job.status = "running"
@@ -182,7 +234,7 @@ async def resume_simulation(request: Request, job_id: str):
 
 @router.post("/{job_id}/cancel")
 async def cancel_simulation(request: Request, job_id: str):
-    job = lookup(request, job_id)
+    job = await lookup(request, job_id)
     async with job.work_lock:
         if job.status in TERMINAL and job.status != "cancelled":
             raise HTTPException(status_code=409, detail=f"Simulation is already {job.status}")
@@ -193,6 +245,9 @@ async def cancel_simulation(request: Request, job_id: str):
 
 @router.websocket("/{job_id}/ws")
 async def simulation_stream(socket: WebSocket, job_id: str):
+    if os.getenv("ARCHFORGE_SERVERLESS") == "1":
+        await socket.close(code=1008, reason="Hosted runs return results in the HTTP response.")
+        return
     if not trusted_origin(socket):
         await socket.close(code=1008)
         return

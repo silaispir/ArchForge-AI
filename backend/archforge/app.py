@@ -72,7 +72,8 @@ def create_app(url: str | None = None) -> FastAPI:
 
     @application.get("/api/health", tags=["system"])
     def health():
-        return {"status": "ok", "version": application.version}
+        return {"status": "ok", "version": application.version,
+                "simulation_mode": "request" if os.getenv("ARCHFORGE_SERVERLESS") == "1" else "live"}
 
     @application.get("/api/templates", tags=["workspace"])
     def templates():

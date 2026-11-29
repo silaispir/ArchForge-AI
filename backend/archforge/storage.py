@@ -4,6 +4,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, URL, create_engine, event, select, update
+from sqlalchemy.pool import NullPool
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 
@@ -15,8 +16,10 @@ def now() -> datetime:
 
 
 def database_url() -> str | URL:
-    configured = os.environ.get("ARCHFORGE_DATABASE_URL")
+    configured = os.environ.get("ARCHFORGE_DATABASE_URL") or os.environ.get("DATABASE_URL")
     if configured:
+        if configured.startswith(("postgres://", "postgresql://")):
+            configured = "postgresql+psycopg://" + configured.split("://", 1)[1]
         return configured
     host = os.environ.get("ARCHFORGE_DATABASE_HOST")
     if host:
@@ -28,6 +31,8 @@ def database_url() -> str | URL:
             port=int(os.environ.get("ARCHFORGE_DATABASE_PORT", "5432")),
             database=os.environ.get("ARCHFORGE_DATABASE_NAME", "archforge"),
         )
+    if os.environ.get("ARCHFORGE_SERVERLESS") == "1":
+        raise RuntimeError("Connect a PostgreSQL database before starting the hosted workspace.")
     directory = Path.cwd() / ".archforge"
     directory.mkdir(exist_ok=True)
     return f"sqlite:///{(directory / 'workspace.db').as_posix()}"
@@ -70,7 +75,8 @@ def project_scope(workspace_id: str | None):
 
 
 def make_database(url: str | URL):
-    engine = create_engine(url, pool_pre_ping=True)
+    options = {"poolclass": NullPool} if os.environ.get("ARCHFORGE_SERVERLESS") == "1" else {}
+    engine = create_engine(url, pool_pre_ping=True, **options)
     if engine.dialect.name == "sqlite":
         @event.listens_for(engine, "connect")
         def enable_foreign_keys(connection, _):
